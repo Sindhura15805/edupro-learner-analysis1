@@ -277,17 +277,12 @@ st.download_button(
 )
 
 # -------------------- ML-BASED PERSONALIZED COURSE RECOMMENDATIONS --------------------
-st.header("🤖 ML-Based Course Recommendation System")
+st.header("🤖 ML-Based Personalized Course Recommendations")
+st.write(
+    "This content-based recommendation system uses TF-IDF and Cosine Similarity "
+    "to find courses similar to a learner's previous course interests."
+)
 
-col1, col2 = st.columns(2)
-
-with col1:
-    st.metric("🆓 Total Free Courses", len(courses[courses["CourseType"] == "Free"]))
-
-with col2:
-    st.metric("💰 Total Paid Courses", len(courses[courses["CourseType"] == "Paid"]))
-
-# Keep your existing ML recommendation code below this
 # Use all platform records for learner history, not only filtered dashboard data.
 valid_user_ids = sorted(data["UserID"].dropna().unique(), key=lambda x: str(x))
 selected_user = st.selectbox("Select Learner ID", valid_user_ids, key="ml_recommendation_user")
