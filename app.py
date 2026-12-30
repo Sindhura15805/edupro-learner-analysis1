@@ -30,6 +30,7 @@ st.markdown(f"""
     margin-bottom: 1rem; box-shadow: 0 4px 14px rgba(81,68,111,.12);
 }}
 .hero h1 {{color:white; margin:0;}}
+.hero p {{color:#F3EFFA; margin:.4rem 0 0;}}
 h1, h2, h3 {{color: {DARK_PURPLE};}}
 div[data-testid="stMetric"] {{
     background: white; border: 1px solid {SOFT_LAVENDER};
@@ -173,7 +174,6 @@ with c2:
     )
     st.plotly_chart(fig, use_container_width=True)
 
-# -------------------- AGE-WISE ENROLLMENT --------------------
 st.header("📈 Age-wise Enrollment")
 d = (
     df.groupby("AgeGroup").size()
@@ -405,70 +405,6 @@ else:
             mime="text/csv"
         )
 
-# -------------------- DATA QUALITY CHECKS --------------------
-st.header("🧹 Data Quality Checks")
-st.write(
-    "These checks assess whether learner, course and enrollment records are complete and consistent. "
-    "They flag potential issues but do not automatically delete or change records."
-)
-
-with st.expander("View data quality results", expanded=False):
-    user_missing = int(users_raw.isna().sum().sum())
-    course_missing = int(courses_raw.isna().sum().sum())
-    transaction_missing = int(transactions_raw.isna().sum().sum())
-    exact_dupes = int(transactions_raw.duplicated().sum())
-
-    missing_user_ids = int(transactions_raw["UserID"].isna().sum()) if "UserID" in transactions_raw else 0
-    missing_course_ids = int(transactions_raw["CourseID"].isna().sum()) if "CourseID" in transactions_raw else 0
-
-    unknown_users = 0
-    if "UserID" in transactions_raw and "UserID" in users_raw:
-        unknown_users = int((
-            ~transactions_raw["UserID"].isin(users_raw["UserID"])
-            & transactions_raw["UserID"].notna()
-        ).sum())
-
-    unknown_courses = 0
-    if "CourseID" in transactions_raw and "CourseID" in courses_raw:
-        unknown_courses = int((
-            ~transactions_raw["CourseID"].isin(courses_raw["CourseID"])
-            & transactions_raw["CourseID"].notna()
-        ).sum())
-
-    q1, q2, q3, q4 = st.columns(4)
-    q1.metric("Missing values — Users", f"{user_missing:,}")
-    q2.metric("Missing values — Courses", f"{course_missing:,}")
-    q3.metric("Missing values — Transactions", f"{transaction_missing:,}")
-    q4.metric("Exact duplicate transaction rows", f"{exact_dupes:,}")
-
-    integrity = pd.DataFrame({
-        "Check": [
-            "Enrollment missing UserID",
-            "Enrollment missing CourseID",
-            "UserID not found in Users sheet",
-            "CourseID not found in Courses sheet"
-        ],
-        "Records flagged": [missing_user_ids, missing_course_ids, unknown_users, unknown_courses]
-    })
-
-    st.subheader("Enrollment consistency")
-    st.dataframe(integrity, use_container_width=True, hide_index=True)
-
-    if "Age" in users_raw.columns:
-        ages_numeric = pd.to_numeric(users_raw["Age"], errors="coerce")
-        invalid_age = int(((ages_numeric < 0) | (ages_numeric > 100)).sum())
-        st.metric("Age values outside 0–100", f"{invalid_age:,}")
-
-    if {"UserID", "CourseID"}.issubset(transactions_raw.columns):
-        repeated_pairs = int(transactions_raw.duplicated(subset=["UserID", "CourseID"], keep=False).sum())
-        st.metric("Rows in repeated learner-course pairs", f"{repeated_pairs:,}")
-        st.caption(
-            "Repeated learner-course pairs are flagged for review, not automatically treated as errors: "
-            "a learner may legitimately enrol in the same course more than once."
-        )
-
-    st.caption("A non-zero count is a prompt to investigate the source data; it does not by itself prove a record is wrong.")
-
 # -------------------- KEY INSIGHTS & RECOMMENDATIONS AT THE END --------------------
 st.header("💡 Key Insights")
 age_top = df["AgeGroup"].value_counts().idxmax()
@@ -494,13 +430,12 @@ st.markdown(f"""
 3. Evaluate the learner experience for the most common age group, **{age_top}**, while avoiding assumptions that age causes course preference.
 4. Review the balance of **{type_top}** enrollments alongside revenue and completion data before making pricing decisions.
 5. Use personalized course suggestions to help learners discover courses they have not yet taken, based on their enrollment interests.
-6. Continue monitoring enrollment trends and data quality as new transactions are added.
+6. Continue monitoring enrollment trends as new transactions are added.
 """)
 
 st.info(
-    "EduPro is a descriptive analytics application. Course recommendations use content-based TF-IDF and Cosine Similarity. "
-    "The recommendation feature compares course metadata and does not predict future enrollment. "
-    "Enrollment data alone does not measure course completion or learning performance."
+    "EduPro provides learner insights and personalized course recommendations based on learners’ existing enrollments. "
+    "Recommendations help learners discover relevant courses they have not taken yet."
 )
 
 st.header("🏁 Conclusion")
