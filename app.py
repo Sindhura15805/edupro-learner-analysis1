@@ -42,7 +42,9 @@ def load_data():
     df = transactions.merge(users, on="UserID")
     df = df.merge(courses, on="CourseID")
 
-    df["TransactionDate"] = pd.to_datetime(df["TransactionDate"], errors="coerce")
+    df["TransactionDate"] = pd.to_datetime(
+        df["TransactionDate"], errors="coerce"
+    )
 
     def age_group(age):
         if pd.isna(age):
@@ -65,11 +67,17 @@ df, users, courses = load_data()
 # ---------------- SIDEBAR FILTERS ----------------
 st.sidebar.header("Dashboard Filters")
 
-age = st.sidebar.multiselect("Age Group", sorted(df["AgeGroup"].dropna().unique()), default=sorted(df["AgeGroup"].dropna().unique()))
-gender = st.sidebar.multiselect("Gender", sorted(df["Gender"].dropna().unique()), default=sorted(df["Gender"].dropna().unique()))
-category = st.sidebar.multiselect("Course Category", sorted(df["CourseCategory"].dropna().unique()), default=sorted(df["CourseCategory"].dropna().unique()))
-level = st.sidebar.multiselect("Course Level", sorted(df["CourseLevel"].dropna().unique()), default=sorted(df["CourseLevel"].dropna().unique()))
-ctype = st.sidebar.multiselect("Course Type", sorted(df["CourseType"].dropna().unique()), default=sorted(df["CourseType"].dropna().unique()))
+age_options = sorted(df["AgeGroup"].dropna().unique())
+gender_options = sorted(df["Gender"].dropna().unique())
+category_options = sorted(df["CourseCategory"].dropna().unique())
+level_options = sorted(df["CourseLevel"].dropna().unique())
+type_options = sorted(df["CourseType"].dropna().unique())
+
+age = st.sidebar.multiselect("Age Group", age_options, default=age_options)
+gender = st.sidebar.multiselect("Gender", gender_options, default=gender_options)
+category = st.sidebar.multiselect("Course Category", category_options, default=category_options)
+level = st.sidebar.multiselect("Course Level", level_options, default=level_options)
+ctype = st.sidebar.multiselect("Course Type", type_options, default=type_options)
 
 data = df[
     df["AgeGroup"].isin(age) &
@@ -103,16 +111,25 @@ st.header("Learner Demographics")
 c1, c2 = st.columns(2)
 
 age_data = data.groupby("AgeGroup")["UserID"].nunique().reset_index(name="Learners")
-c1.plotly_chart(px.bar(age_data, x="AgeGroup", y="Learners", title="Learners by Age Group"), use_container_width=True)
+c1.plotly_chart(
+    px.bar(age_data, x="AgeGroup", y="Learners", title="Learners by Age Group"),
+    use_container_width=True
+)
 
 gender_data = data.groupby("Gender")["UserID"].nunique().reset_index(name="Learners")
-c2.plotly_chart(px.pie(gender_data, names="Gender", values="Learners", title="Gender Participation"), use_container_width=True)
+c2.plotly_chart(
+    px.pie(gender_data, names="Gender", values="Learners", title="Gender Participation"),
+    use_container_width=True
+)
 
 # ---------------- AGE-WISE ENROLLMENTS ----------------
 st.header("Age-wise Enrollment Analysis")
 
 age_enroll = data.groupby("AgeGroup").size().reset_index(name="Enrollments")
-st.plotly_chart(px.bar(age_enroll, x="AgeGroup", y="Enrollments", title="Enrollments by Age Group"), use_container_width=True)
+st.plotly_chart(
+    px.bar(age_enroll, x="AgeGroup", y="Enrollments", title="Enrollments by Age Group"),
+    use_container_width=True
+)
 
 # ---------------- COURSE PREFERENCES ----------------
 st.header("Course Preferences")
@@ -121,11 +138,20 @@ c1, c2 = st.columns(2)
 
 cat_count = data["CourseCategory"].value_counts().reset_index()
 cat_count.columns = ["Category", "Enrollments"]
-c1.plotly_chart(px.bar(cat_count, x="Category", y="Enrollments", title="Category Popularity"), use_container_width=True)
+
+c1.plotly_chart(
+    px.bar(cat_count, x="Category", y="Enrollments", title="Category Popularity"),
+    use_container_width=True
+)
 
 level_count = data["CourseLevel"].value_counts().reset_index()
 level_count.columns = ["Level", "Enrollments"]
-c2.plotly_chart(px.pie(level_count, names="Level", values="count", title="Course Level Preference"), use_container_width=True)
+
+c2.plotly_chart(
+    px.pie(level_count, names="Level", values="Enrollments",
+           title="Course Level Preference"),
+    use_container_width=True
+)
 
 # ---------------- TOP COURSES ----------------
 st.header("Top 10 Courses")
@@ -133,19 +159,34 @@ st.header("Top 10 Courses")
 top_courses = data["CourseName"].value_counts().head(10).reset_index()
 top_courses.columns = ["CourseName", "Enrollments"]
 
-st.plotly_chart(px.bar(top_courses, x="Enrollments", y="CourseName", orientation="h", title="Top Courses by Enrollment"), use_container_width=True)
+st.plotly_chart(
+    px.bar(top_courses, x="Enrollments", y="CourseName",
+           orientation="h", title="Top Courses by Enrollment"),
+    use_container_width=True
+)
 
 # ---------------- HEATMAP ----------------
 st.header("Age Group vs Course Category")
 
 heatmap = pd.crosstab(data["AgeGroup"], data["CourseCategory"])
-st.plotly_chart(px.imshow(heatmap, text_auto=True, aspect="auto", title="Age vs Category Enrollment"), use_container_width=True)
+
+st.plotly_chart(
+    px.imshow(heatmap, text_auto=True, aspect="auto",
+              title="Age vs Category Enrollment"),
+    use_container_width=True
+)
 
 # ---------------- GENDER VS COURSE LEVEL ----------------
 st.header("Gender vs Course Level")
 
 gender_level = data.groupby(["Gender", "CourseLevel"]).size().reset_index(name="Enrollments")
-st.plotly_chart(px.bar(gender_level, x="Gender", y="Enrollments", color="CourseLevel", barmode="group", title="Course Level by Gender"), use_container_width=True)
+
+st.plotly_chart(
+    px.bar(gender_level, x="Gender", y="Enrollments",
+           color="CourseLevel", barmode="group",
+           title="Course Level by Gender"),
+    use_container_width=True
+)
 
 # ---------------- LEARNER BEHAVIOR ----------------
 st.header("Learner Behavior Metrics")
@@ -161,24 +202,42 @@ c3.metric("Learners with 2+ Courses", int((learner_counts >= 2).sum()))
 st.subheader("Top 10 Learners by Enrollment")
 
 top_learners = data.groupby("UserID").size().nlargest(10).reset_index(name="Enrollments")
-st.plotly_chart(px.bar(top_learners, x="UserID", y="Enrollments", title="Top Learners by Enrollment"), use_container_width=True)
+
+st.plotly_chart(
+    px.bar(top_learners, x="UserID", y="Enrollments",
+           title="Top Learners by Enrollment"),
+    use_container_width=True
+)
 
 # ---------------- MONTHLY TREND ----------------
 st.header("Monthly Enrollment Trend")
 
 monthly = data.dropna(subset=["TransactionDate"]).copy()
 monthly["Month"] = monthly["TransactionDate"].dt.to_period("M").astype(str)
+
 monthly_count = monthly.groupby("Month").size().reset_index(name="Enrollments")
 
-st.plotly_chart(px.line(monthly_count, x="Month", y="Enrollments", markers=True, title="Monthly Enrollment Trend"), use_container_width=True)
+st.plotly_chart(
+    px.line(monthly_count, x="Month", y="Enrollments",
+            markers=True, title="Monthly Enrollment Trend"),
+    use_container_width=True
+)
 
 # ---------------- COURSE SUMMARY ----------------
 st.header("Course Enrollment Summary")
 
-summary = data.groupby(["CourseName", "CourseCategory", "CourseLevel"]).size().reset_index(name="Enrollments").sort_values("Enrollments", ascending=False)
+summary = data.groupby(
+    ["CourseName", "CourseCategory", "CourseLevel"]
+).size().reset_index(name="Enrollments").sort_values("Enrollments", ascending=False)
+
 st.dataframe(summary, use_container_width=True)
 
-st.download_button("Download Course Summary CSV", summary.to_csv(index=False), "EduPro_Course_Summary.csv", "text/csv")
+st.download_button(
+    "Download Course Summary CSV",
+    summary.to_csv(index=False),
+    "EduPro_Course_Summary.csv",
+    "text/csv"
+)
 
 # ---------------- PERSONALIZED RECOMMENDATION ----------------
 st.header("Personalized Course Recommendation")
@@ -217,6 +276,6 @@ st.write("""
 EduPro provides insights into learner demographics, course preferences,
 and enrollment trends through interactive visualizations.
 
-The dashboard supports course selection through a simple personalized
+The dashboard supports course selection through a personalized
 recommendation system based on previous course categories.
 """)
