@@ -2,250 +2,410 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 
-st.set_page_config(page_title="EduPro Dashboard", page_icon="🎓", layout="wide")
+st.set_page_config(
+    page_title="EduPro Learner Analytics",
+    page_icon="🎓",
+    layout="wide"
+)
 
-# ---------- DESIGN ----------
+# ---------- DASHBOARD DESIGN ----------
+
 st.markdown("""
 <style>
+.block-container {
+    padding-top: 1.5rem;
+    max-width: 1450px;
+}
 .stApp {
-    background: linear-gradient(135deg,#eaf2ff,#f3e8ff,#e0f7fa);
+    background: linear-gradient(135deg, #eef3f8, #f5f3fa);
 }
 [data-testid="stSidebar"] {
-    background: linear-gradient(180deg,#dce8ff,#eee3ff);
+    background: #e6ebf3;
 }
-h1 {color:#263568;font-weight:800;}
-h2,h3 {color:#394777;}
 [data-testid="stMetric"] {
-    background:rgba(255,255,255,.85);
-    padding:18px;border-radius:15px;
-    box-shadow:0 4px 15px rgba(70,80,130,.1);
+    background: rgba(255,255,255,0.85);
+    padding: 15px;
+    border-radius: 12px;
+    border: 1px solid #dce2ea;
 }
-div[data-testid="stPlotlyChart"] {
-    background:rgba(255,255,255,.75);
-    padding:10px;border-radius:15px;
+h1 {
+    color: #24364b;
 }
-.stButton button,.stDownloadButton button {
-    background:linear-gradient(90deg,#667eea,#764ba2);
-    color:white;border-radius:10px;
+h2, h3 {
+    color: #34495e;
 }
 </style>
 """, unsafe_allow_html=True)
 
 # ---------- TITLE ----------
-st.title("🎓 EduPro")
-st.subheader("Learner Analysis & Course Insights")
-st.write("✨ Explore learner demographics, course preferences and enrollment patterns.")
+
+st.title("EduPro | Learner Analysis and Course Insights")
+st.caption(
+    "Descriptive analysis of learner demographics, course preferences "
+    "and enrollment behaviour."
+)
 st.divider()
 
 # ---------- LOAD DATA ----------
+
 @st.cache_data
 def load_data():
-    users = pd.read_excel("EduPro Online Platform.xlsx", sheet_name="Users")
-    courses = pd.read_excel("EduPro Online Platform.xlsx", sheet_name="Courses")
-    transactions = pd.read_excel("EduPro Online Platform.xlsx", sheet_name="Transactions")
+    users = pd.read_excel(
+        "EduPro Online Platform.xlsx", sheet_name="Users"
+    )
+    courses = pd.read_excel(
+        "EduPro Online Platform.xlsx", sheet_name="Courses"
+    )
+    transactions = pd.read_excel(
+        "EduPro Online Platform.xlsx", sheet_name="Transactions"
+    )
+
     df = transactions.merge(users, on="UserID", how="left")
     df = df.merge(courses, on="CourseID", how="left")
+
+    def age_group(age):
+        if pd.isna(age):
+            return "Unknown"
+        if age < 18:
+            return "<18"
+        if age <= 25:
+            return "18-25"
+        if age <= 35:
+            return "26-35"
+        if age <= 45:
+            return "36-45"
+        return "45+"
+
+    df["AgeGroup"] = df["Age"].apply(age_group)
+    df["TransactionDate"] = pd.to_datetime(
+        df["TransactionDate"], errors="coerce"
+    )
+
     return users, courses, transactions, df
 
-users, courses, transactions, df = load_data()
-
-# ---------- AGE GROUP ----------
-def age_group(age):
-    if pd.isna(age): return "Unknown"
-    if age < 18: return "<18"
-    if age <= 25: return "18-25"
-    if age <= 35: return "26-35"
-    if age <= 45: return "36-45"
-    return "45+"
-
-df["AgeGroup"] = df["Age"].apply(age_group)
-df["TransactionDate"] = pd.to_datetime(df["TransactionDate"], errors="coerce")
+try:
+    users, courses, transactions, data = load_data()
+except Exception as e:
+    st.error(f"Unable to load Excel workbook: {e}")
+    st.stop()
 
 # ---------- SIDEBAR FILTERS ----------
-st.sidebar.title("🎯 Dashboard Filters")
-st.sidebar.write("Customize your analysis")
 
-for col in ["AgeGroup", "Gender", "CourseCategory", "CourseLevel", "CourseType"]:
-    options = df[col].dropna().unique().tolist()
-    selected = st.sidebar.multiselect(col, options, default=options)
-    df = df[df[col].isin(selected)]
+age_order = ["<18", "18-25", "26-35", "36-45", "45+", "Unknown"]
 
-# ---------- KPI OVERVIEW ----------
-st.header("📊 Dashboard Overview")
+st.sidebar.header("Dashboard Filters")
 
-total = len(df)
+age_options = [a for a in age_order if a in data["AgeGroup"].unique()]
+
+age_f = st.sidebar.multiselect(
+    "Age Group", age_options, default=age_options
+)
+
+gender_options = sorted(data["Gender"].dropna().unique())
+gender_f = st.sidebar.multiselect(
+    "Gender", gender_options, default=gender_options
+)
+
+category_options = sorted(data["CourseCategory"].dropna().unique())
+cat_f = st.sidebar.multiselect(
+    "Course Category", category_options, default=category_options
+)
+
+level_options = sorted(data["CourseLevel"].dropna().unique())
+level_f = st.sidebar.multiselect(
+    "Course Level", level_options, default=level_options
+)
+
+type_options = sorted(data["CourseType"].dropna().unique())
+type_f = st.sidebar.multiselect(
+    "Course Type", type_options, default=type_options
+)
+
+if not all([age_f, gender_f, cat_f, level_f, type_f]):
+    st.warning("Select at least one value in every filter.")
+    st.stop()
+
+df = data[
+    data["AgeGroup"].isin(age_f) &
+    data["Gender"].isin(gender_f) &
+    data["CourseCategory"].isin(cat_f) &
+    data["CourseLevel"].isin(level_f) &
+    data["CourseType"].isin(type_f)
+].copy()
+
+if df.empty:
+    st.warning("No records match the selected filters.")
+    st.stop()
+
+# ---------- OVERVIEW METRICS ----------
+
+st.header("Dashboard Overview")
+
+enrollments = len(df)
 learners = df["UserID"].nunique()
-avg_courses = df.groupby("UserID")["CourseID"].nunique().mean() if learners else 0
-popular = df["CourseCategory"].mode()[0] if not df["CourseCategory"].mode().empty else "N/A"
+
+unique_courses = df.groupby("UserID")["CourseID"].nunique()
+avg_courses = unique_courses.mean() if len(unique_courses) else 0
+
+popular_category = df["CourseCategory"].mode()[0]
 
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("📚 Enrollments", total)
-c2.metric("👥 Learners", learners)
-c3.metric("🎯 Avg Courses", round(avg_courses, 2))
-c4.metric("🔥 Popular Category", popular)
 
-st.divider()
+c1.metric("Total Enrollments", f"{enrollments:,}")
+c2.metric("Unique Learners", f"{learners:,}")
+c3.metric("Avg. Courses per Learner", f"{avg_courses:.2f}")
+c4.metric("Popular Category", popular_category)
 
-# ---------- DEMOGRAPHICS ----------
-st.header("👥 Learner Demographics")
+st.caption(
+    "Enrollments represent course registrations. "
+    "One learner may have multiple enrollments."
+)
+
+# ---------- LEARNER DEMOGRAPHICS ----------
+
+st.header("Learner Demographics")
+
 c1, c2 = st.columns(2)
 
 with c1:
-    age = df["AgeGroup"].value_counts().reset_index()
-    age.columns = ["Age Group", "Count"]
-    fig = px.pie(age, names="Age Group", values="Count",
-                 title="Learners by Age Group", hole=.4)
+    d = df.groupby("AgeGroup")["UserID"].nunique()
+    d = d.reindex(age_order).dropna().rename_axis("Age Group")
+    d = d.reset_index(name="Unique Learners")
+
+    fig = px.bar(
+        d, x="Age Group", y="Unique Learners",
+        title="Learners by Age Group"
+    )
     st.plotly_chart(fig, use_container_width=True)
 
 with c2:
-    gender = df["Gender"].value_counts().reset_index()
-    gender.columns = ["Gender", "Count"]
-    fig = px.bar(gender, x="Gender", y="Count", title="Gender Participation")
+    d = df.groupby("Gender")["UserID"].nunique()
+    d = d.rename_axis("Gender").reset_index(name="Unique Learners")
+
+    fig = px.bar(
+        d, x="Gender", y="Unique Learners",
+        title="Gender Participation"
+    )
     st.plotly_chart(fig, use_container_width=True)
 
-# ---------- AGE-WISE ENROLLMENTS ----------
-st.header("📈 Age-wise Enrollment Analysis")
-age_data = df["AgeGroup"].value_counts().reset_index()
-age_data.columns = ["Age Group", "Enrollments"]
+# ---------- AGE-WISE ENROLLMENT ----------
 
-fig = px.bar(age_data, x="Age Group", y="Enrollments",
-             title="Enrollments by Age Group")
+st.header("Age-wise Enrollment")
+
+d = df.groupby("AgeGroup").size()
+d = d.reindex(age_order).dropna().rename_axis("Age Group")
+d = d.reset_index(name="Enrollments")
+
+fig = px.bar(
+    d, x="Age Group", y="Enrollments",
+    title="Enrollments Across Age Groups"
+)
 st.plotly_chart(fig, use_container_width=True)
 
 # ---------- COURSE PREFERENCES ----------
-st.header("📚 Course Preferences")
+
+st.header("Course Preferences")
+
 c1, c2 = st.columns(2)
 
 with c1:
-    cat = df["CourseCategory"].value_counts().reset_index()
-    cat.columns = ["Category", "Enrollments"]
-    fig = px.bar(cat, x="Category", y="Enrollments",
-                 title="Course Category Popularity")
+    d = df["CourseCategory"].value_counts()
+    d = d.rename_axis("Course Category").reset_index(name="Enrollments")
+
+    fig = px.bar(
+        d, x="Enrollments", y="Course Category",
+        orientation="h", title="Course Category Popularity"
+    )
     st.plotly_chart(fig, use_container_width=True)
 
 with c2:
-    level = df["CourseLevel"].value_counts().reset_index()
-    level.columns = ["Level", "Enrollments"]
-    fig = px.pie(level, names="Level", values="Enrollments",
-                 title="Course Level Preference", hole=.4)
+    d = df["CourseLevel"].value_counts()
+    d = d.rename_axis("Course Level").reset_index(name="Enrollments")
+
+    fig = px.bar(
+        d, x="Enrollments", y="Course Level",
+        orientation="h", title="Course Level Preference"
+    )
     st.plotly_chart(fig, use_container_width=True)
 
 # ---------- TOP COURSES ----------
-st.header("🏆 Top 10 Courses")
-top = df["CourseName"].value_counts().head(10).reset_index()
-top.columns = ["Course", "Enrollments"]
 
-fig = px.bar(top, x="Enrollments", y="Course",
-             orientation="h", title="Most Popular Courses")
+st.header("Top 10 Courses")
+
+d = df.groupby("CourseName").size()
+d = d.sort_values(ascending=False).head(10).sort_values()
+d = d.rename_axis("Course").reset_index(name="Enrollments")
+
+fig = px.bar(
+    d, x="Enrollments", y="Course",
+    orientation="h", title="Top Courses by Enrollment"
+)
 st.plotly_chart(fig, use_container_width=True)
 
-# ---------- HEATMAP ----------
-st.header("🌈 Age Group vs Course Category")
-heat = pd.crosstab(df["AgeGroup"], df["CourseCategory"])
+# ---------- DEMOGRAPHIC HEATMAP ----------
 
-fig = px.imshow(heat, text_auto=True,
-                title="Learner Course Preferences")
-st.plotly_chart(fig, use_container_width=True)
+st.header("Demographic Course Preferences")
 
-# ---------- GENDER VS LEVEL ----------
-st.header("⚖️ Gender vs Course Level")
-gl = pd.crosstab(df["Gender"], df["CourseLevel"])
+c1, c2 = st.columns(2)
 
-fig = px.bar(gl, barmode="group",
-             title="Course Level Enrollment by Gender")
-st.plotly_chart(fig, use_container_width=True)
+with c1:
+    d = pd.crosstab(df["AgeGroup"], df["CourseCategory"])
+    d = d.reindex(age_order).dropna(how="all")
+
+    fig = px.imshow(
+        d, text_auto=True, aspect="auto",
+        title="Age Group vs Course Category",
+        labels={
+            "x": "Course Category",
+            "y": "Age Group",
+            "color": "Enrollments"
+        }
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+with c2:
+    d = pd.crosstab(df["Gender"], df["CourseLevel"])
+    d = d.reset_index()
+
+    levels = [x for x in d.columns if x != "Gender"]
+
+    fig = px.bar(
+        d, x="Gender", y=levels,
+        barmode="group", title="Gender vs Course Level"
+    )
+    st.plotly_chart(fig, use_container_width=True)
 
 # ---------- LEARNER BEHAVIOR ----------
-st.header("🧠 Learner Behavior")
+
+st.header("Learner Behavior")
+
 counts = df.groupby("UserID").size()
-distinct = df.groupby("UserID")["CourseID"].nunique()
+unique_counts = df.groupby("UserID")["CourseID"].nunique()
 
 c1, c2, c3 = st.columns(3)
-c1.metric("Avg Enrollments", round(counts.mean(), 2) if len(counts) else 0)
-c2.metric("Max Enrollments", counts.max() if len(counts) else 0)
-c3.metric("Learners with 2+ Courses", (distinct >= 2).sum())
 
-# ---------- TOP LEARNERS ----------
-st.header("🥇 Top 10 Learners")
-top_users = df["UserID"].value_counts().head(10).reset_index()
-top_users.columns = ["User ID", "Enrollments"]
+c1.metric(
+    "Average Enrollments per Learner",
+    f"{counts.mean():.2f}"
+)
+c2.metric(
+    "Maximum Enrollments",
+    int(counts.max())
+)
+c3.metric(
+    "Learners with 2+ Courses",
+    int((unique_counts > 1).sum())
+)
 
-fig = px.bar(top_users, x="User ID", y="Enrollments",
-             title="Learners by Enrollment Count")
+d = counts.sort_values(ascending=False).head(10)
+d = d.rename_axis("UserID").reset_index(name="Enrollments")
+
+fig = px.bar(
+    d, x="UserID", y="Enrollments",
+    title="Top 10 Learners by Enrollment Count"
+)
 st.plotly_chart(fig, use_container_width=True)
 
 # ---------- MONTHLY TREND ----------
-st.header("📅 Monthly Enrollment Trend")
-monthly = df.dropna(subset=["TransactionDate"]).copy()
-monthly["Month"] = monthly["TransactionDate"].dt.to_period("M").astype(str)
 
-trend = monthly.groupby("Month").size().reset_index(name="Enrollments")
-fig = px.line(trend, x="Month", y="Enrollments", markers=True,
-              title="Monthly Enrollment Trend")
-st.plotly_chart(fig, use_container_width=True)
+st.header("Monthly Enrollment Trend")
+
+monthly_df = df.dropna(subset=["TransactionDate"]).copy()
+
+if not monthly_df.empty:
+    monthly_df["Month"] = (
+        monthly_df["TransactionDate"].dt.to_period("M").dt.to_timestamp()
+    )
+
+    monthly = monthly_df.groupby("Month").size()
+    monthly = monthly.rename("Enrollments").reset_index()
+
+    fig = px.line(
+        monthly, x="Month", y="Enrollments",
+        markers=True, title="Monthly Enrollment Trend"
+    )
+    st.plotly_chart(fig, use_container_width=True)
+else:
+    st.info("Monthly trend is unavailable for the selected records.")
 
 # ---------- COURSE SUMMARY ----------
-st.header("📋 Course Enrollment Summary")
 
-summary = df.groupby(["CourseName", "CourseCategory", "CourseLevel"])
-summary = summary.size().reset_index(name="Enrollments")
+st.header("Course Enrollment Summary")
 
-st.dataframe(summary, use_container_width=True)
+summary = df.groupby(
+    ["CourseName", "CourseCategory", "CourseLevel", "CourseType"]
+).size()
+
+summary = summary.rename("Enrollments").reset_index()
+summary = summary.sort_values("Enrollments", ascending=False)
+
+st.dataframe(summary, use_container_width=True, hide_index=True)
 
 st.download_button(
-    "📥 Download Summary",
-    summary.to_csv(index=False),
-    "EduPro_Summary.csv",
-    "text/csv"
+    "Download Course Summary CSV",
+    summary.to_csv(index=False).encode("utf-8"),
+    file_name="edupro_course_summary.csv",
+    mime="text/csv"
 )
 
-# ---------- RECOMMENDATIONS ----------
-st.header("🎯 Personalized Course Recommendation")
+# ---------- PERSONALIZED RECOMMENDATION ----------
 
-if not df.empty:
-    uid = st.selectbox("Select Learner", df["UserID"].dropna().unique())
-    learner = df[df["UserID"] == uid]
-    categories = learner["CourseCategory"].unique()
-    enrolled = learner["CourseID"].unique()
+st.header("Personalized Course Recommendation")
 
-    rec = courses[
-        courses["CourseCategory"].isin(categories) &
-        ~courses["CourseID"].isin(enrolled)
-    ]
+uid = st.selectbox("Select Learner User ID", df["UserID"].unique())
 
-    if not rec.empty:
-        st.success("✨ Recommended Courses")
-        st.dataframe(rec[["CourseName", "CourseCategory", "CourseLevel"]],
-                     use_container_width=True)
-    else:
-        st.info("No new recommendations available.")
+learner = df[df["UserID"] == uid]
+categories = learner["CourseCategory"].unique()
+enrolled = learner["CourseID"].unique()
+
+recommendations = courses[
+    courses["CourseCategory"].isin(categories) &
+    ~courses["CourseID"].isin(enrolled)
+]
+
+if not recommendations.empty:
+    st.write("Recommended courses based on previously enrolled categories")
+
+    st.dataframe(
+        recommendations[["CourseName", "CourseCategory", "CourseLevel"]],
+        use_container_width=True,
+        hide_index=True
+    )
+else:
+    st.info("No new recommendations available.")
 
 # ---------- KEY INSIGHTS ----------
-st.header("💡 Key Insights")
 
-st.info(f"""
-📚 Total Enrollments: {total}
+st.header("Key Insights")
 
-👥 Unique Learners: {learners}
+age_top = df["AgeGroup"].value_counts().idxmax()
+cat_top = df["CourseCategory"].value_counts().idxmax()
+level_top = df["CourseLevel"].value_counts().idxmax()
 
-🔥 Popular Category: {popular}
-
-🎯 Average Courses per Learner: {round(avg_courses, 2)}
-
-📈 Common Age Group: {df["AgeGroup"].mode()[0] if not df.empty else "N/A"}
-
-🏆 Popular Course Level: {df["CourseLevel"].mode()[0] if not df.empty else "N/A"}
+st.markdown(f"""
+- **Highest enrollment age group:** {age_top}
+- **Most popular course category:** {cat_top}
+- **Most popular course level:** {level_top}
+- **Unique learners:** {learners:,}
+- **Total enrollments:** {enrollments:,}
 """)
 
 # ---------- CONCLUSION ----------
-st.divider()
-st.header("🎓 Project Conclusion")
+
+st.header("Conclusion")
 
 st.write("""
-EduPro analyzes learner demographics, course preferences and enrollment trends.
-It helps identify popular courses, understand learner behavior and suggest
-personalized courses based on previous category preferences.
-These insights can support better course planning and improve online learning.
+EduPro combines learner, course and transaction data to understand
+learner demographics, course preferences and enrollment behaviour.
+
+The dashboard presents descriptive insights through interactive charts,
+filters, a demographic heatmap and personalized course recommendations.
+
+These insights can support course planning and help improve the
+online learning experience.
 """)
 
-st.caption("EduPro | Learner Analysis & Course Insights")
+st.caption(
+    "EduPro | Learner Analysis and Course Insights | "
+    "Python, Pandas, Plotly Express and Streamlit"
+)
