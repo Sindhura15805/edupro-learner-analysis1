@@ -278,10 +278,6 @@ st.download_button(
 
 # -------------------- ML-BASED PERSONALIZED COURSE RECOMMENDATIONS --------------------
 st.header("🤖 ML-Based Personalized Course Recommendations")
-st.write(
-    "This content-based recommendation system uses TF-IDF and Cosine Similarity "
-    "to find courses similar to a learner's previous course interests."
-)
 
 # Use all platform records for learner history, not only filtered dashboard data.
 valid_user_ids = sorted(data["UserID"].dropna().unique(), key=lambda x: str(x))
