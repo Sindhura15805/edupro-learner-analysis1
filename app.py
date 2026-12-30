@@ -1,6 +1,9 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+import numpy as np
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
 
 # -------------------- PAGE CONFIG --------------------
 st.set_page_config(
@@ -27,7 +30,6 @@ st.markdown(f"""
     margin-bottom: 1rem; box-shadow: 0 4px 14px rgba(81,68,111,.12);
 }}
 .hero h1 {{color:white; margin:0;}}
-.hero p {{color:#F3EFFA; margin:.4rem 0 0;}}
 h1, h2, h3 {{color: {DARK_PURPLE};}}
 div[data-testid="stMetric"] {{
     background: white; border: 1px solid {SOFT_LAVENDER};
@@ -47,7 +49,6 @@ div[data-testid="stMetric"] {{
 st.markdown("""
 <div class="hero">
 <h1>🎓 EduPro — Learner Analysis and Course Insights</h1>
-<p>Descriptive analysis of learner demographics, course preferences and enrollment behaviour.</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -172,6 +173,7 @@ with c2:
     )
     st.plotly_chart(fig, use_container_width=True)
 
+# -------------------- AGE-WISE ENROLLMENT --------------------
 st.header("📈 Age-wise Enrollment")
 d = (
     df.groupby("AgeGroup").size()
@@ -201,27 +203,6 @@ with c2:
     fig = px.bar(
         d, x="Enrollments", y="Course Level", orientation="h",
         title="Course Level Preference", color_discrete_sequence=[ACCENT]
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-c1, c2 = st.columns(2)
-with c1:
-    d = df["CourseType"].value_counts().rename_axis("Course Type").reset_index(name="Enrollments")
-    fig = px.pie(
-        d, names="Course Type", values="Enrollments", hole=.45,
-        title="Course Type Popularity — Free vs Paid",
-        color_discrete_sequence=[LAVENDER, ACCENT, "#D6CBE8", DARK_PURPLE]
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-with c2:
-    d = (
-        df.groupby("CourseName").size().sort_values(ascending=False).head(10).sort_values()
-        .rename_axis("Course").reset_index(name="Enrollments")
-    )
-    fig = px.bar(
-        d, x="Enrollments", y="Course", orientation="h",
-        title="Top 10 Courses by Enrollment", color_discrete_sequence=[LAVENDER]
     )
     st.plotly_chart(fig, use_container_width=True)
 
@@ -259,23 +240,6 @@ a.metric("Average Enrollments / Learner", f"{counts.mean():.2f}" if len(counts) 
 b.metric("Maximum Enrollments by One Learner", f"{int(counts.max())}" if len(counts) else "0")
 c.metric("Learners with 2+ Unique Courses", f"{int((unique_counts > 1).sum()):,}")
 
-d = counts.sort_values(ascending=False).head(10).rename_axis("UserID").reset_index(name="Enrollments")
-fig = px.bar(
-    d, x="UserID", y="Enrollments", title="Top 10 Active Learners",
-    text="Enrollments", color_discrete_sequence=[LAVENDER]
-)
-st.plotly_chart(fig, use_container_width=True)
-
-d = pd.crosstab(df["AgeGroup"], df["CourseLevel"]).reindex(
-    [a for a in age_order if a in age_f], fill_value=0
-).reset_index()
-levels_for_chart = [x for x in d.columns if x != "AgeGroup"]
-fig = px.bar(
-    d, x="AgeGroup", y=levels_for_chart, barmode="group",
-    title="Course Level Preference by Age Group", color_discrete_sequence=[LAVENDER, ACCENT, "#D6CBE8"]
-)
-st.plotly_chart(fig, use_container_width=True)
-
 # -------------------- ENROLLMENT TRENDS & COURSE DETAIL --------------------
 st.header("📅 Enrollment Trends")
 if "TransactionDate" in df.columns and df["TransactionDate"].notna().any():
@@ -312,37 +276,23 @@ st.download_button(
     mime="text/csv"
 )
 
-# -------------------- PERSONALIZED MULTI-COURSE RECOMMENDATIONS --------------------
-st.header("🎯 Personalized Course Recommendations")
+# -------------------- ML-BASED PERSONALIZED COURSE RECOMMENDATIONS --------------------
+st.header("🤖 ML-Based Personalized Course Recommendations")
 st.write(
-    "Choose a learner to view their existing course history and discover additional courses. "
-    "Recommendations use the learner's enrolled categories and course levels, plus overall course popularity."
+    "This content-based recommendation system uses TF-IDF and Cosine Similarity "
+    "to find courses similar to a learner's previous course interests."
 )
 
-# Use all platform records for learner history and recommendation catalogue,
-# not only the filtered dashboard subset.
+# Use all platform records for learner history, not only filtered dashboard data.
 valid_user_ids = sorted(data["UserID"].dropna().unique(), key=lambda x: str(x))
-selected_user = st.selectbox("Select Learner ID", valid_user_ids, key="recommendation_user")
-
+selected_user = st.selectbox("Select Learner ID", valid_user_ids, key="ml_recommendation_user")
 learner_history = data[data["UserID"] == selected_user].copy()
 existing_course_ids = learner_history["CourseID"].dropna().unique()
 
-detail_cols = [c for c in ["UserID", "Age", "Gender", "AgeGroup"] if c in learner_history.columns]
-if detail_cols:
+profile_cols = [c for c in ["UserID", "Age", "Gender", "AgeGroup"] if c in learner_history.columns]
+if profile_cols:
     st.subheader("Learner Profile")
-    profile = learner_history[detail_cols].drop_duplicates().head(1)
-    st.dataframe(profile, use_container_width=True, hide_index=True)
-
-# Show only free and paid course counts in the learner profile.
-course_type_values = learner_history["CourseType"].astype(str).str.strip().str.lower()
-free_courses = learner_history.loc[course_type_values == "free", "CourseID"].nunique()
-paid_courses = learner_history.loc[course_type_values == "paid", "CourseID"].nunique()
-
-free_col, paid_col = st.columns(2)
-with free_col:
-    st.metric("🆓 Free Courses Taken", free_courses)
-with paid_col:
-    st.metric("💳 Paid Courses Taken", paid_courses)
+    st.dataframe(learner_history[profile_cols].drop_duplicates().head(1), use_container_width=True, hide_index=True)
 
 st.subheader("Courses Already Enrolled")
 history_cols = [c for c in ["CourseName", "CourseCategory", "CourseLevel", "CourseType"] if c in learner_history.columns]
@@ -354,52 +304,106 @@ else:
 
 st.metric("Unique Courses Enrolled", f"{learner_history['CourseID'].nunique():,}")
 
-# Build one record per course, using the course catalogue merged with all transactions.
-catalog_cols = [c for c in ["CourseID", "CourseName", "CourseCategory", "CourseLevel", "CourseType"] if c in data.columns]
-catalog = data[catalog_cols].drop_duplicates(subset=["CourseID"]).copy()
-popularity = data.groupby("CourseID").size().rename("Total Enrollments")
-catalog = catalog.merge(popularity, on="CourseID", how="left")
-catalog["Total Enrollments"] = catalog["Total Enrollments"].fillna(0)
+# Build catalog from Courses sheet so courses with zero enrollments are also included.
+course_catalog = courses_raw.copy()
+required_text_cols = ["CourseName", "CourseCategory", "CourseLevel", "CourseType"]
+for col in required_text_cols:
+    if col not in course_catalog.columns:
+        course_catalog[col] = ""
+    course_catalog[col] = course_catalog[col].fillna("").astype(str)
 
-available_recs = catalog[~catalog["CourseID"].isin(existing_course_ids)].copy()
+# Count popularity from transaction records.
+popularity = transactions_raw.groupby("CourseID").size().rename("EnrollmentCount")
+course_catalog = course_catalog.merge(popularity, on="CourseID", how="left")
+course_catalog["EnrollmentCount"] = course_catalog["EnrollmentCount"].fillna(0).astype(int)
 
-if available_recs.empty:
-    st.success("This learner has enrolled in every course currently listed in the dataset.")
+# Combine course name, category, level and type into a text profile.
+course_catalog["CourseFeatures"] = (
+    course_catalog["CourseName"] + " "
+    + course_catalog["CourseCategory"] + " "
+    + course_catalog["CourseLevel"] + " "
+    + course_catalog["CourseType"]
+)
+
+if course_catalog.empty:
+    st.warning("The course catalog is empty.")
+elif course_catalog["CourseFeatures"].str.strip().eq("").all():
+    st.warning("No course details are available to calculate similarity.")
 else:
-    preferred_categories = learner_history["CourseCategory"].dropna().value_counts().index.tolist() if "CourseCategory" in learner_history else []
-    preferred_levels = learner_history["CourseLevel"].dropna().value_counts().index.tolist() if "CourseLevel" in learner_history else []
+    # TF-IDF turns course text metadata into numerical vectors.
+    tfidf = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
+    tfidf_matrix = tfidf.fit_transform(course_catalog["CourseFeatures"])
 
-    available_recs["Category Match"] = available_recs["CourseCategory"].isin(preferred_categories).astype(int)
-    available_recs["Level Match"] = available_recs["CourseLevel"].isin(preferred_levels).astype(int)
+    # Cosine similarity measures how similar the course profiles are.
+    similarity_matrix = cosine_similarity(tfidf_matrix)
 
-    available_recs = available_recs.sort_values(
-        ["Category Match", "Level Match", "Total Enrollments"],
-        ascending=[False, False, False]
-    )
+    course_catalog = course_catalog.reset_index(drop=True)
+    history_indexes = course_catalog[
+        course_catalog["CourseID"].isin(existing_course_ids)
+    ].index.tolist()
 
-    st.caption(
-        "Recommendation logic: prioritize courses in categories and levels the learner has shown interest in, "
-        "then use overall enrollment popularity."
-    )
+    available_recs = course_catalog[
+        ~course_catalog["CourseID"].isin(existing_course_ids)
+    ].copy()
 
-    st.subheader("Recommended Courses")
-    recommendation_cols = [
-        c for c in ["CourseName", "CourseCategory", "CourseLevel", "CourseType", "Total Enrollments"]
-        if c in available_recs.columns
-    ]
+    if available_recs.empty:
+        st.success("This learner has enrolled in every course currently listed in the dataset.")
+    elif history_indexes:
+        # Average similarity to all courses in the learner's history.
+        similarity_scores = similarity_matrix[:, history_indexes].mean(axis=1)
+        course_catalog["SimilarityScore"] = similarity_scores
 
-    st.dataframe(
-        available_recs[recommendation_cols].head(5),
-        use_container_width=True,
-        hide_index=True
-    )
+        available_recs = course_catalog[
+            ~course_catalog["CourseID"].isin(existing_course_ids)
+        ].copy()
 
-    st.download_button(
-        "⬇️ Download recommendations as CSV",
-        available_recs[recommendation_cols].head(5).to_csv(index=False).encode("utf-8"),
-        file_name=f"edupro_recommendations_{selected_user}.csv",
-        mime="text/csv"
-    )
+        available_recs = available_recs.sort_values(
+            by=["SimilarityScore", "EnrollmentCount"],
+            ascending=[False, False]
+        )
+
+        top_recommendations = available_recs.head(5)
+        st.subheader("🎯 Top 5 Recommended Courses")
+        recommendation_cols = [
+            "CourseName", "CourseCategory", "CourseLevel", "CourseType",
+            "SimilarityScore", "EnrollmentCount"
+        ]
+        st.dataframe(
+            top_recommendations[recommendation_cols],
+            use_container_width=True,
+            hide_index=True
+        )
+        st.caption(
+            "Higher similarity scores mean the course metadata is more similar to the learner's previous courses. "
+            "This is content-based recommendation, not a prediction of future enrollment."
+        )
+        st.download_button(
+            "⬇️ Download ML recommendations as CSV",
+            top_recommendations[recommendation_cols].to_csv(index=False).encode("utf-8"),
+            file_name=f"edupro_ml_recommendations_{selected_user}.csv",
+            mime="text/csv"
+        )
+    else:
+        # Cold-start case: learner has no matched history, so recommend popular courses.
+        st.info("No course history was found. Showing popular courses as a starting recommendation.")
+        popular_courses = available_recs.sort_values(
+            "EnrollmentCount", ascending=False
+        ).head(5)
+        st.dataframe(
+            popular_courses[
+                ["CourseName", "CourseCategory", "CourseLevel", "CourseType", "EnrollmentCount"]
+            ],
+            use_container_width=True,
+            hide_index=True
+        )
+        st.download_button(
+            "⬇️ Download popular course suggestions as CSV",
+            popular_courses[
+                ["CourseName", "CourseCategory", "CourseLevel", "CourseType", "EnrollmentCount"]
+            ].to_csv(index=False).encode("utf-8"),
+            file_name=f"edupro_popular_courses_{selected_user}.csv",
+            mime="text/csv"
+        )
 
 # -------------------- DATA QUALITY CHECKS --------------------
 st.header("🧹 Data Quality Checks")
@@ -494,8 +498,8 @@ st.markdown(f"""
 """)
 
 st.info(
-    "EduPro is a descriptive analytics application. Course recommendations are rule-based on enrollment history, "
-    "course category, course level and popularity; they are not generated by a trained machine-learning model. "
+    "EduPro is a descriptive analytics application. Course recommendations use content-based TF-IDF and Cosine Similarity. "
+    "The recommendation feature compares course metadata and does not predict future enrollment. "
     "Enrollment data alone does not measure course completion or learning performance."
 )
 
