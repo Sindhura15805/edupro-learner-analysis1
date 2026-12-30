@@ -2,1125 +2,236 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 
-# ============================================================
-# PAGE CONFIGURATION
-# ============================================================
-
-st.set_page_config(
-    page_title="EduPro | Learner Analytics",
-    page_icon="🎓",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
-
-# ============================================================
-# MIDNIGHT AURORA THEME
-# ============================================================
+st.set_page_config(page_title="EduPro Learner Analytics", page_icon="🎓", layout="wide")
 
 st.markdown("""
 <style>
-:root {
-    --bg: #101426;
-    --panel: #1A2038;
-    --panel2: #202641;
-    --border: #303958;
-    --text: #F2F4FF;
-    --muted: #A6AEC8;
-    --teal: #45E0C1;
-    --lavender: #A99BFF;
-}
-
-.stApp {
-    background:
-      radial-gradient(circle at 88% 4%, rgba(169,155,255,.17), transparent 26%),
-      radial-gradient(circle at 8% 88%, rgba(69,224,193,.10), transparent 28%),
-      var(--bg);
-    color: var(--text);
-}
-
-.block-container {
-    max-width: 1500px;
-    padding-top: 1.35rem;
-}
-
-[data-testid="stSidebar"] {
-    background: #171B35;
-    border-right: 1px solid #2B3152;
-}
-
-[data-testid="stMetric"] {
-    background: linear-gradient(145deg, #202641, #1A2038);
-    border: 1px solid #303958;
-    border-radius: 16px;
-    padding: 18px 20px;
-}
-
-[data-testid="stMetricLabel"] {
-    color: #A6AEC8;
-}
-
-[data-testid="stMetricValue"] {
-    color: #F2F4FF;
-}
-
-h1, h2, h3 {
-    color: #F2F4FF;
-}
-
-.hero {
-    background: linear-gradient(115deg, #202641, #26315A 58%, #174B55);
-    border: 1px solid #3A4568;
-    border-radius: 22px;
-    padding: 27px 31px;
-    margin-bottom: 22px;
-    box-shadow: 0 12px 35px rgba(0,0,0,.15);
-}
-
-.hero h1 {
-    margin: 0;
-    font-size: 2.05rem;
-    color: #F7F8FF;
-}
-
-.hero p {
-    color: #BFC8E3;
-    margin: 8px 0 0;
-    font-size: 1rem;
-}
-
-.eyebrow {
-    color: #45E0C1;
-    letter-spacing: 2px;
-    font-size: .72rem;
-    font-weight: 700;
-}
-
-.section-note {
-    color: #A6AEC8;
-    margin: -6px 0 18px;
-}
-
-div[data-testid="stPlotlyChart"] {
-    background: rgba(26,32,56,.45);
-    border: 1px solid rgba(48,57,88,.55);
-    border-radius: 16px;
-    padding: 7px;
-}
-
-.stButton button,
-.stDownloadButton button {
-    border-radius: 10px;
-}
+.block-container {padding-top: 1.2rem; max-width: 1450px;}
+.hero {padding: 1.25rem 1.5rem; border-radius: 15px; color: white;
+background: linear-gradient(110deg,#14213d,#176b78); margin-bottom: 1rem;}
+.hero h1 {color:white; margin:0;}
+.hero p {color:#e2edf5; margin:.35rem 0 0;}
+div[data-testid="stMetric"] {background:rgba(120,130,150,.08); padding:12px; border-radius:12px;}
 </style>
 """, unsafe_allow_html=True)
 
-# ============================================================
-# HEADER
-# ============================================================
-
 st.markdown("""
 <div class="hero">
-    <div class="eyebrow">
-        LEARNER INTELLIGENCE • COURSE INSIGHTS
-    </div>
-
-    <h1>🎓 EduPro Analytics</h1>
-
-    <p>
-        Understand your learners, explore course performance,
-        and discover learning preferences.
-    </p>
+<h1>🎓 EduPro — Learner Analysis and Course Insights</h1>
+<p>Descriptive analysis of learner demographics, course preferences and enrollment behaviour.</p>
 </div>
 """, unsafe_allow_html=True)
 
-# ============================================================
-# LOAD EXCEL DATA
-# ============================================================
-
 @st.cache_data
 def load_data():
-
-    workbook = "EduPro Online Platform.xlsx"
-
-    users = pd.read_excel(
-        workbook,
-        sheet_name="Users"
-    )
-
-    courses = pd.read_excel(
-        workbook,
-        sheet_name="Courses"
-    )
-
-    transactions = pd.read_excel(
-        workbook,
-        sheet_name="Transactions"
-    )
-
-    # Merge transaction data with learner data
-    data = transactions.merge(
-        users,
-        on="UserID",
-        how="left"
-    )
-
-    # Merge with course information
-    data = data.merge(
-        courses,
-        on="CourseID",
-        how="left"
-    )
-
-    # Handle alternate category column name
-    if "CourseCategory" not in data.columns and "Category" in data.columns:
-        data["CourseCategory"] = data["Category"]
-
-    if "CourseCategory" not in courses.columns and "Category" in courses.columns:
-        courses["CourseCategory"] = courses["Category"]
-
-    # Create age groups
-    def age_group(age):
-
-        if pd.isna(age):
-            return "Unknown"
-
-        if age < 18:
-            return "Below 18"
-
-        if age <= 25:
-            return "18-25"
-
-        if age <= 35:
-            return "26-35"
-
-        if age <= 45:
-            return "36-45"
-
-        return "Above 45"
-
-    if "Age" in data.columns:
-        data["AgeGroup"] = data["Age"].apply(age_group)
-
-    else:
-        data["AgeGroup"] = "Unknown"
-
-    # Convert transaction date
-    if "TransactionDate" in data.columns:
-
-        data["TransactionDate"] = pd.to_datetime(
-            data["TransactionDate"],
-            errors="coerce"
-        )
-
-    # Handle missing expected columns
-    for col in [
-        "Gender",
-        "CourseCategory",
-        "CourseLevel",
-        "CourseType"
-    ]:
-
-        if col not in data.columns:
-            data[col] = "Unknown"
-
-    for col in ["UserID", "CourseID"]:
-
-        if col not in data.columns:
-            data[col] = pd.NA
-
-    return users, courses, transactions, data
-
+users = pd.read_excel("EduPro Online Platform.xlsx", sheet_name="Users")
+courses = pd.read_excel("EduPro Online Platform.xlsx", sheet_name="Courses")
+transactions = pd.read_excel("EduPro Online Platform.xlsx", sheet_name="Transactions")
+df = transactions.merge(users, on="UserID", how="left").merge(courses, on="CourseID", how="left")
+def age_group(age):
+if pd.isna(age): return "Unknown"
+if age < 18: return "<18"
+if age <= 25: return "18-25"
+if age <= 35: return "26-35"
+if age <= 45: return "36-45"
+return "45+"
+df["AgeGroup"] = df["Age"].apply(age_group)
+if "TransactionDate" in df.columns:
+df["TransactionDate"] = pd.to_datetime(df["TransactionDate"], errors="coerce")
+return df
 
 try:
-
-    users, courses, transactions, data = load_data()
-
-except Exception as error:
-
-    st.error(f"Could not load the Excel workbook: {error}")
-
-    st.info(
-        "Place 'EduPro Online Platform.xlsx' "
-        "in the same folder as app.py."
-    )
-
-    st.stop()
-
-# ============================================================
-# DASHBOARD MENU
-# ============================================================
-
-dashboards = [
-    "01 · Platform Overview",
-    "02 · Learner Demographics",
-    "03 · Learner Segmentation",
-    "04 · Course Category Insights",
-    "05 · Course Level Analysis",
-    "06 · Top Course Rankings",
-    "07 · Learner Preference Analytics",
-    "08 · Enrollment Trend Analysis",
-    "09 · Course Type Insights",
-    "10 · Personalized Course Recommendation"
-]
-
-st.sidebar.markdown("## ✦ EduPro")
-
-st.sidebar.caption(
-    "MIDNIGHT AURORA • ANALYTICS"
-)
-
-dashboard = st.sidebar.selectbox(
-    "Explore dashboard",
-    dashboards
-)
-
-# ============================================================
-# SIDEBAR FILTERS
-# ============================================================
-
-st.sidebar.markdown("---")
-
-st.sidebar.markdown(
-    "### Refine your view"
-)
-
-filter_fields = {
-
-    "Age group": "AgeGroup",
-
-    "Gender": "Gender",
-
-    "Category": "CourseCategory",
-
-    "Course level": "CourseLevel",
-
-    "Course type": "CourseType"
-
-}
-
-selected_filters = {}
-
-for label, field in filter_fields.items():
-
-    values = sorted(
-        data[field].dropna().unique(),
-        key=str
-    )
-
-    selected_filters[field] = st.sidebar.multiselect(
-        label,
-        values,
-        default=values
-    )
-
-# Apply filters
-filtered = data.copy()
-
-for field, values in selected_filters.items():
-
-    filtered = filtered[
-        filtered[field].isin(values)
-    ]
-
-# Check filtered data
-if filtered.empty:
-
-    st.warning(
-        "No data matches the selected filters. "
-        "Try selecting more values."
-    )
-
-    st.stop()
-
-st.caption(
-    f"Viewing **{dashboard.split('·')[-1].strip()}**  ·  "
-    f"{len(filtered):,} enrollment records"
-)
-
-# ============================================================
-# CHART STYLING FUNCTION
-# ============================================================
-
-def chart(fig, height=390):
-
-    fig.update_layout(
-
-        template="plotly_dark",
-
-        height=height,
-
-        paper_bgcolor="rgba(0,0,0,0)",
-
-        plot_bgcolor="rgba(0,0,0,0)",
-
-        margin=dict(
-            l=20,
-            r=20,
-            t=55,
-            b=20
-        ),
-
-        title_font=dict(
-            size=17,
-            color="#F2F4FF"
-        ),
-
-        font=dict(
-            color="#D7DDF0"
-        ),
-
-        legend_title_text=""
-
-    )
-
-    fig.update_xaxes(
-        showgrid=False
-    )
-
-    fig.update_yaxes(
-        gridcolor="rgba(166,174,200,.12)"
-    )
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True
-    )
-
-# ============================================================
-# TABLE FUNCTION
-# ============================================================
-
-def table(frame):
-
-    st.dataframe(
-        frame,
-        use_container_width=True,
-        hide_index=True
-    )
-
-# ============================================================
-# GROUPED ANALYTICS FUNCTION
-# ============================================================
-
-def grouped(field):
-
-    return filtered.groupby(field).agg(
-
-        Enrollments=("CourseID", "count"),
-
-        Learners=("UserID", "nunique"),
-
-        Courses=("CourseID", "nunique")
-
-    ).reset_index()
-
-# ============================================================
-# DASHBOARD 1: PLATFORM OVERVIEW
-# ============================================================
-
-if dashboard.startswith("01"):
-
-    st.subheader(
-        "Platform Overview"
-    )
-
-    k1, k2, k3, k4 = st.columns(4)
-
-    k1.metric(
-        "Total Enrollments",
-        f"{len(filtered):,}"
-    )
-
-    k2.metric(
-        "Unique Learners",
-        f"{filtered.UserID.nunique():,}"
-    )
-
-    k3.metric(
-        "Unique Courses",
-        f"{filtered.CourseID.nunique():,}"
-    )
-
-    k4.metric(
-        "Course Categories",
-        f"{filtered.CourseCategory.nunique():,}"
-    )
-
-    categories = (
-        filtered.CourseCategory.value_counts()
-        .reset_index()
-    )
-
-    categories.columns = [
-        "Category",
-        "Enrollments"
-    ]
-
-    ages = (
-        filtered.AgeGroup.value_counts()
-        .reset_index()
-    )
-
-    ages.columns = [
-        "Age Group",
-        "Enrollments"
-    ]
-
-    left, right = st.columns(2)
-
-    with left:
-
-        chart(
-            px.bar(
-                categories,
-                x="Category",
-                y="Enrollments",
-                title="Enrollments by Course Category"
-            )
-        )
-
-    with right:
-
-        chart(
-            px.pie(
-                ages,
-                names="Age Group",
-                values="Enrollments",
-                hole=.48,
-                title="Learner Enrollment Mix"
-            )
-        )
-
-    avg = (
-        filtered.groupby("UserID")
-        .CourseID.nunique()
-        .mean()
-    )
-
-    st.info(
-        f"Average unique courses per learner: **{avg:.2f}**"
-    )
-
-# ============================================================
-# DASHBOARD 2: LEARNER DEMOGRAPHICS
-# ============================================================
-
-elif dashboard.startswith("02"):
-
-    st.subheader(
-        "Learner Demographics"
-    )
-
-    left, right = st.columns(2)
-
-    age = (
-        filtered.groupby("AgeGroup")
-        .UserID.nunique()
-        .reset_index(name="Learners")
-    )
-
-    gender = (
-        filtered.groupby("Gender")
-        .UserID.nunique()
-        .reset_index(name="Learners")
-    )
-
-    with left:
-
-        chart(
-            px.bar(
-                age,
-                x="AgeGroup",
-                y="Learners",
-                title="Learners by Age Group"
-            )
-        )
-
-    with right:
-
-        chart(
-            px.pie(
-                gender,
-                names="Gender",
-                values="Learners",
-                hole=.45,
-                title="Learner Distribution by Gender"
-            )
-        )
-
-    table(
-        filtered.groupby(
-            ["AgeGroup", "Gender"]
-        ).UserID.nunique().reset_index(
-            name="Unique Learners"
-        )
-    )
-
-# ============================================================
-# DASHBOARD 3: LEARNER SEGMENTATION
-# ============================================================
-
-elif dashboard.startswith("03"):
-
-    st.subheader(
-        "Learner Segmentation"
-    )
-
-    per_user = (
-        filtered.groupby("UserID")
-        .CourseID.nunique()
-        .reset_index(name="Unique Courses")
-    )
-
-    per_user["Segment"] = per_user["Unique Courses"].map(
-
-        lambda n:
-        "Single-course learner"
-        if n == 1
-        else "Multi-course learner"
-
-    )
-
-    segments = (
-        per_user.Segment.value_counts()
-        .reset_index()
-    )
-
-    segments.columns = [
-        "Segment",
-        "Learners"
-    ]
-
-    distribution = (
-        per_user["Unique Courses"]
-        .value_counts()
-        .sort_index()
-        .reset_index()
-    )
-
-    distribution.columns = [
-        "Unique Courses",
-        "Learners"
-    ]
-
-    left, right = st.columns(2)
-
-    with left:
-
-        chart(
-            px.pie(
-                segments,
-                names="Segment",
-                values="Learners",
-                hole=.45,
-                title="Single vs Multi-course Learners"
-            )
-        )
-
-    with right:
-
-        chart(
-            px.bar(
-                distribution,
-                x="Unique Courses",
-                y="Learners",
-                title="Learners by Course Count"
-            )
-        )
-
-    a, b, c = st.columns(3)
-
-    a.metric(
-        "Single-course learners",
-        int(
-            (per_user["Unique Courses"] == 1).sum()
-        )
-    )
-
-    b.metric(
-        "Multi-course learners",
-        int(
-            (per_user["Unique Courses"] > 1).sum()
-        )
-    )
-
-    c.metric(
-        "Average courses",
-        f"{per_user['Unique Courses'].mean():.2f}"
-    )
-
-# ============================================================
-# DASHBOARD 4: COURSE CATEGORY INSIGHTS
-# ============================================================
-
-elif dashboard.startswith("04"):
-
-    st.subheader(
-        "Course Category Insights"
-    )
-
-    category_data = (
-        grouped("CourseCategory")
-        .sort_values(
-            "Enrollments",
-            ascending=False
-        )
-    )
-
-    left, right = st.columns(2)
-
-    with left:
-
-        chart(
-            px.bar(
-                category_data,
-                x="CourseCategory",
-                y="Enrollments",
-                title="Category Enrollment Ranking"
-            )
-        )
-
-    with right:
-
-        chart(
-            px.treemap(
-                category_data,
-                path=["CourseCategory"],
-                values="Enrollments",
-                title="Category Enrollment Share"
-            )
-        )
-
-    table(category_data)
-
-# ============================================================
-# DASHBOARD 5: COURSE LEVEL ANALYSIS
-# ============================================================
-
-elif dashboard.startswith("05"):
-
-    st.subheader(
-        "Course Level Analysis"
-    )
-
-    level_data = grouped(
-        "CourseLevel"
-    )
-
-    left, right = st.columns(2)
-
-    with left:
-
-        chart(
-            px.bar(
-                level_data,
-                x="CourseLevel",
-                y="Enrollments",
-                title="Enrollments by Course Level"
-            )
-        )
-
-    with right:
-
-        chart(
-            px.pie(
-                level_data,
-                names="CourseLevel",
-                values="Enrollments",
-                hole=.45,
-                title="Course Level Mix"
-            )
-        )
-
-    table(level_data)
-
-# ============================================================
-# DASHBOARD 6: TOP COURSE RANKINGS
-# ============================================================
-
-elif dashboard.startswith("06"):
-
-    st.subheader(
-        "Top Course Rankings"
-    )
-
-    course_label = (
-        "CourseName"
-        if "CourseName" in filtered.columns
-        else "CourseID"
-    )
-
-    ranking = (
-        filtered.groupby(course_label)
-        .agg(
-            Enrollments=("UserID", "count"),
-            Learners=("UserID", "nunique")
-        )
-        .reset_index()
-        .sort_values(
-            "Enrollments",
-            ascending=False
-        )
-        .head(10)
-    )
-
-    ranking = ranking.rename(
-        columns={
-            course_label: "Course"
-        }
-    )
-
-    chart(
-        px.bar(
-            ranking.sort_values("Enrollments"),
-            x="Enrollments",
-            y="Course",
-            orientation="h",
-            title="Top 10 Courses by Enrollment"
-        )
-    )
-
-    table(ranking)
-
-# ============================================================
-# DASHBOARD 7: LEARNER PREFERENCE ANALYTICS
-# ============================================================
-
-elif dashboard.startswith("07"):
-
-    st.subheader(
-        "Learner Preference Analytics"
-    )
-
-    left, right = st.columns(2)
-
-    with left:
-
-        chart(
-            px.imshow(
-                pd.crosstab(
-                    filtered.AgeGroup,
-                    filtered.CourseCategory
-                ),
-                text_auto=True,
-                aspect="auto",
-                title="Age Group vs Course Category"
-            )
-        )
-
-    with right:
-
-        chart(
-            px.imshow(
-                pd.crosstab(
-                    filtered.Gender,
-                    filtered.CourseLevel
-                ),
-                text_auto=True,
-                aspect="auto",
-                title="Gender vs Course Level"
-            )
-        )
-
-    st.caption(
-        "Heatmap values represent enrollment records, "
-        "not unique learners."
-    )
-
-# ============================================================
-# DASHBOARD 8: ENROLLMENT TREND ANALYSIS
-# ============================================================
-
-elif dashboard.startswith("08"):
-
-    st.subheader(
-        "Enrollment Trend Analysis"
-    )
-
-    if (
-        "TransactionDate" not in filtered.columns
-        or filtered.TransactionDate.notna().sum() == 0
-    ):
-
-        st.warning(
-            "No valid TransactionDate values "
-            "were found in the workbook."
-        )
-
-    else:
-
-        dated = filtered.dropna(
-            subset=["TransactionDate"]
-        ).copy()
-
-        dated["Month"] = (
-            dated.TransactionDate
-            .dt.to_period("M")
-            .astype(str)
-        )
-
-        monthly = (
-            dated.groupby("Month")
-            .size()
-            .reset_index(name="Enrollments")
-        )
-
-        chart(
-            px.line(
-                monthly,
-                x="Month",
-                y="Enrollments",
-                markers=True,
-                title="Monthly Enrollment Trend"
-            )
-        )
-
-        table(monthly)
-
-# ============================================================
-# DASHBOARD 9: COURSE TYPE INSIGHTS
-# ============================================================
-
-elif dashboard.startswith("09"):
-
-    st.subheader(
-        "Course Type Insights"
-    )
-
-    type_data = (
-        grouped("CourseType")
-        .sort_values(
-            "Enrollments",
-            ascending=False
-        )
-    )
-
-    left, right = st.columns(2)
-
-    with left:
-
-        chart(
-            px.bar(
-                type_data,
-                x="CourseType",
-                y="Enrollments",
-                title="Enrollments by Course Type"
-            )
-        )
-
-    with right:
-
-        chart(
-            px.pie(
-                type_data,
-                names="CourseType",
-                values="Enrollments",
-                hole=.45,
-                title="Course Type Distribution"
-            )
-        )
-
-    table(type_data)
-
-# ============================================================
-# DASHBOARD 10: PERSONALIZED COURSE RECOMMENDATION
-# ============================================================
-
+data = load_data()
+except Exception as e:
+st.error(f"Could not load workbook. Ensure 'EduPro Online Platform.xlsx' is beside this app.py. Details: {e}")
+st.stop()
+
+age_order = ["<18", "18-25", "26-35", "36-45", "45+", "Unknown"]
+ages = [x for x in age_order if x in data["AgeGroup"].unique()]
+st.sidebar.header("🔎 Filters")
+age_f = st.sidebar.multiselect("Age Group", ages, default=ages)
+gender_f = st.sidebar.multiselect("Gender", sorted(data["Gender"].dropna().unique()), default=sorted(data["Gender"].dropna().unique()))
+cat_f = st.sidebar.multiselect("Course Category", sorted(data["CourseCategory"].dropna().unique()), default=sorted(data["CourseCategory"].dropna().unique()))
+level_f = st.sidebar.multiselect("Course Level", sorted(data["CourseLevel"].dropna().unique()), default=sorted(data["CourseLevel"].dropna().unique()))
+type_f = st.sidebar.multiselect("Course Type", sorted(data["CourseType"].dropna().unique()), default=sorted(data["CourseType"].dropna().unique()))
+if not all([age_f, gender_f, cat_f, level_f, type_f]):
+st.warning("Select at least one value in every filter.")
+st.stop()
+
+df = data[data["AgeGroup"].isin(age_f) & data["Gender"].isin(gender_f) &
+data["CourseCategory"].isin(cat_f) & data["CourseLevel"].isin(level_f) &
+data["CourseType"].isin(type_f)].copy()
+if df.empty:
+st.warning("No records match the selected filters.")
+st.stop()
+
+# Metrics
+enrollments = len(df)
+learners = df["UserID"].nunique()
+unique_courses_per_learner = df.groupby("UserID")["CourseID"].nunique()
+avg_courses = unique_courses_per_learner.mean() if len(unique_courses_per_learner) else 0
+popular_category = df["CourseCategory"].value_counts().idxmax()
+k1,k2,k3,k4 = st.columns(4)
+k1.metric("Total Enrollments", f"{enrollments:,}")
+k2.metric("Unique Learners", f"{learners:,}")
+k3.metric("Avg. Unique Courses / Learner", f"{avg_courses:.2f}")
+k4.metric("Most Popular Category", str(popular_category))
+st.caption("Learners are unique people. Enrollments are course-registration records; one learner can have several enrollments.")
+
+# Main analysis: focus on learner demographics, course preferences, and enrollment behaviour.
+
+# Original charts, with the age chart corrected to count unique people
+st.header("👥 Learner Demographics")
+c1,c2 = st.columns(2)
+with c1:
+d = df.groupby("AgeGroup")["UserID"].nunique().reindex([a for a in age_order if a in age_f], fill_value=0).rename_axis("Age Group").reset_index(name="Unique Learners")
+fig = px.bar(d, x="Age Group", y="Unique Learners", text="Unique Learners", title="Learners by Age Group")
+st.plotly_chart(fig, use_container_width=True)
+with c2:
+d = df.groupby("Gender")["UserID"].nunique().rename_axis("Gender").reset_index(name="Unique Learners")
+fig = px.bar(d, x="Gender", y="Unique Learners", text="Unique Learners", title="Gender Participation")
+st.plotly_chart(fig, use_container_width=True)
+
+st.header("📈 Age-wise Enrollment")
+d = df.groupby("AgeGroup").size().reindex([a for a in age_order if a in age_f], fill_value=0).rename_axis("Age Group").reset_index(name="Enrollments")
+fig = px.bar(d, x="Age Group", y="Enrollments", text="Enrollments", title="Enrollments Across Age Groups")
+st.plotly_chart(fig, use_container_width=True)
+
+st.header("📚 Course Preferences")
+c1,c2 = st.columns(2)
+with c1:
+d = df["CourseCategory"].value_counts().rename_axis("Course Category").reset_index(name="Enrollments")
+fig = px.bar(d, x="Enrollments", y="Course Category", orientation="h", title="Course Category Popularity")
+st.plotly_chart(fig, use_container_width=True)
+with c2:
+d = df["CourseLevel"].value_counts().rename_axis("Course Level").reset_index(name="Enrollments")
+fig = px.bar(d, x="Enrollments", y="Course Level", orientation="h", title="Course Level Preference")
+st.plotly_chart(fig, use_container_width=True)
+c1,c2 = st.columns(2)
+with c1:
+d = df["CourseType"].value_counts().rename_axis("Course Type").reset_index(name="Enrollments")
+fig = px.pie(d, names="Course Type", values="Enrollments", hole=.45, title="Course Type Popularity — Free vs Paid")
+st.plotly_chart(fig, use_container_width=True)
+with c2:
+d = df.groupby("CourseName").size().sort_values(ascending=False).head(10).sort_values().rename_axis("Course").reset_index(name="Enrollments")
+fig = px.bar(d, x="Enrollments", y="Course", orientation="h", title="Top 10 Courses by Enrollment")
+st.plotly_chart(fig, use_container_width=True)
+
+st.header("🔥 Demographic Course Preferences")
+c1,c2 = st.columns(2)
+with c1:
+d = pd.crosstab(df["AgeGroup"], df["CourseCategory"]).reindex([a for a in age_order if a in age_f], fill_value=0)
+fig = px.imshow(d, text_auto=True, aspect="auto", title="Age Group vs Course Category",
+labels={"x":"Course Category","y":"Age Group","color":"Enrollments"})
+st.plotly_chart(fig, use_container_width=True)
+with c2:
+d = pd.crosstab(df["Gender"], df["CourseLevel"]).reset_index()
+levels = [x for x in d.columns if x != "Gender"]
+fig = px.bar(d, x="Gender", y=levels, barmode="group", title="Gender vs Course Level")
+st.plotly_chart(fig, use_container_width=True)
+
+st.header("📊 Learner Behavior")
+counts = df.groupby("UserID").size()
+unique_counts = df.groupby("UserID")["CourseID"].nunique()
+a,b,c = st.columns(3)
+a.metric("Average Enrollments / Learner", f"{counts.mean():.2f}" if len(counts) else "0")
+b.metric("Maximum Enrollments by One Learner", f"{int(counts.max())}" if len(counts) else "0")
+c.metric("Learners with 2+ Unique Courses", f"{int((unique_counts > 1).sum()):,}")
+d = counts.sort_values(ascending=False).head(10).rename_axis("UserID").reset_index(name="Enrollments")
+fig = px.bar(d, x="UserID", y="Enrollments", title="Top 10 Active Learners", text="Enrollments")
+st.plotly_chart(fig, use_container_width=True)
+d = pd.crosstab(df["AgeGroup"], df["CourseLevel"]).reindex([a for a in age_order if a in age_f], fill_value=0).reset_index()
+levels = [x for x in d.columns if x != "AgeGroup"]
+fig = px.bar(d, x="AgeGroup", y=levels, barmode="group", title="Course Level Preference by Age Group")
+st.plotly_chart(fig, use_container_width=True)
+
+# Only two extra sections: useful and explainable
+st.header("🆕 Additional Analysis")
+if "TransactionDate" in df.columns and df["TransactionDate"].notna().any():
+monthly_df = df.dropna(subset=["TransactionDate"]).copy()
+monthly_df["Month"] = monthly_df["TransactionDate"].dt.to_period("M").dt.to_timestamp()
+monthly = monthly_df.groupby("Month").size().rename("Enrollments").reset_index()
+fig = px.line(monthly, x="Month", y="Enrollments", markers=True, title="Monthly Enrollment Trend")
+st.plotly_chart(fig, use_container_width=True)
 else:
+st.info("Monthly trend is unavailable because the filtered records do not contain valid transaction dates.")
 
-    st.subheader(
-        "Personalized Course Recommendation"
-    )
+freq = counts.value_counts().sort_index().rename_axis("Enrollments per Learner").reset_index(name="Number of Learners")
+fig = px.bar(freq, x="Enrollments per Learner", y="Number of Learners", title="Learner Enrollment Frequency")
+st.plotly_chart(fig, use_container_width=True)
 
-    st.markdown(
-        '<p class="section-note">'
-        'Discover new courses based on a learner’s '
-        'previous category choices.'
-        '</p>',
-        unsafe_allow_html=True
-    )
+st.subheader("Course Enrollment Detail")
+summary = df.groupby(["CourseName","CourseCategory","CourseLevel","CourseType"]).size().rename("Enrollments").reset_index().sort_values("Enrollments", ascending=False)
+st.dataframe(summary, use_container_width=True, hide_index=True)
+st.download_button("Download course summary as CSV", summary.to_csv(index=False).encode("utf-8"),
+                   file_name="edupro_course_summary.csv", mime="text/csv")
 
-    learner_ids = sorted(
-        filtered.UserID.dropna().unique(),
-        key=str
-    )
+# Supporting checks: data quality for an education/enrollment dataset
+st.header("🧹 Data Quality Checks")
+st.write("These checks help assess whether learner, course and enrollment records are complete and consistent before interpreting the dashboard. They flag potential issues; they do not automatically delete or change records.")
 
-    if not learner_ids:
+with st.expander("View data quality results", expanded=False):
+    try:
+        users_raw = pd.read_excel("EduPro Online Platform.xlsx", sheet_name="Users")
+        courses_raw = pd.read_excel("EduPro Online Platform.xlsx", sheet_name="Courses")
+        transactions_raw = pd.read_excel("EduPro Online Platform.xlsx", sheet_name="Transactions")
 
-        st.warning(
-            "No learner IDs are available "
-            "in the filtered data."
-        )
+        # Check the source sheets separately so repeated joins do not inflate counts.
+        user_missing = int(users_raw.isna().sum().sum())
+        course_missing = int(courses_raw.isna().sum().sum())
+        transaction_missing = int(transactions_raw.isna().sum().sum())
+        exact_dupes = int(transactions_raw.duplicated().sum())
+        missing_user_ids = int(transactions_raw["UserID"].isna().sum()) if "UserID" in transactions_raw else 0
+        missing_course_ids = int(transactions_raw["CourseID"].isna().sum()) if "CourseID" in transactions_raw else 0
+        unknown_users = int((~transactions_raw["UserID"].isin(users_raw["UserID"]) & transactions_raw["UserID"].notna()).sum()) if {"UserID"}.issubset(transactions_raw.columns) and "UserID" in users_raw else 0
+        unknown_courses = int((~transactions_raw["CourseID"].isin(courses_raw["CourseID"]) & transactions_raw["CourseID"].notna()).sum()) if "CourseID" in transactions_raw and "CourseID" in courses_raw else 0
 
-    else:
+        q1, q2, q3, q4 = st.columns(4)
+        q1.metric("Missing values — Users", f"{user_missing:,}")
+        q2.metric("Missing values — Courses", f"{course_missing:,}")
+        q3.metric("Missing values — Transactions", f"{transaction_missing:,}")
+        q4.metric("Exact duplicate transaction rows", f"{exact_dupes:,}")
 
-        learner = st.selectbox(
-            "Select Learner ID",
-            learner_ids
-        )
+        integrity = pd.DataFrame({
+            "Check": ["Enrollment missing UserID", "Enrollment missing CourseID", "UserID not found in Users sheet", "CourseID not found in Courses sheet"],
+            "Records flagged": [missing_user_ids, missing_course_ids, unknown_users, unknown_courses]
+        })
+        st.subheader("Enrollment consistency")
+        st.dataframe(integrity, use_container_width=True, hide_index=True)
 
-        history = filtered[
-            filtered.UserID == learner
-        ]
+        if "Age" in users_raw.columns:
+            ages_numeric = pd.to_numeric(users_raw["Age"], errors="coerce")
+            invalid_age = int(((ages_numeric < 0) | (ages_numeric > 100)).sum())
+            st.metric("Age values outside 0–100", f"{invalid_age:,}")
+        if {"UserID", "CourseID"}.issubset(transactions_raw.columns):
+            repeated_pairs = int(transactions_raw.duplicated(subset=["UserID", "CourseID"], keep=False).sum())
+            st.metric("Rows in repeated learner-course pairs", f"{repeated_pairs:,}")
+            st.caption("Repeated learner-course pairs are flagged for review, not automatically treated as errors: a learner may legitimately enrol in the same course more than once.")
+        st.caption("A non-zero count is a prompt to investigate the source data. It does not by itself prove that a record is wrong.")
+    except Exception as e:
+        st.warning(f"Data quality checks could not be completed: {e}")
 
-        enrolled = (
-            history.CourseID.dropna()
-            .unique()
-        )
-
-        preferences = (
-            history.CourseCategory.dropna()
-            .value_counts()
-        )
-
-        a, b, c = st.columns(3)
-
-        a.metric(
-            "Learner ID",
-            str(learner)
-        )
-
-        b.metric(
-            "Courses Enrolled",
-            len(enrolled)
-        )
-
-        c.metric(
-            "Preferred Categories",
-            len(preferences)
-        )
-
-        history_cols = [
-            c for c in [
-                "CourseName",
-                "CourseCategory",
-                "CourseLevel",
-                "CourseType"
-            ]
-            if c in history.columns
-        ]
-
-        st.markdown(
-            "#### Learning History"
-        )
-
-        table(
-            history[history_cols]
-            .drop_duplicates()
-        )
-
-        pool = courses.copy()
-
-        if (
-            "CourseCategory" not in pool.columns
-            and "Category" in pool.columns
-        ):
-
-            pool["CourseCategory"] = pool["Category"]
-
-        if (
-            "CourseCategory" not in pool.columns
-            or "CourseID" not in pool.columns
-        ):
-
-            st.warning(
-                "Course catalog needs CourseID "
-                "and CourseCategory columns."
-            )
-
-        else:
-
-            recommendations = pool[
-
-                pool.CourseCategory.isin(
-                    preferences.index
-                )
-
-                &
-
-                ~pool.CourseID.isin(
-                    enrolled
-                )
-
-            ].copy()
-
-            if recommendations.empty:
-
-                st.info(
-                    "No new courses found in the "
-                    "learner’s preferred categories."
-                )
-
-            else:
-
-                recommendations["Preference Match"] = (
-                    recommendations.CourseCategory.map(
-                        preferences
-                    )
-                )
-
-                recommendations = (
-                    recommendations.sort_values(
-                        "Preference Match",
-                        ascending=False
-                    )
-                )
-
-                rec_cols = [
-                    c for c in [
-                        "CourseName",
-                        "CourseCategory",
-                        "CourseLevel",
-                        "CourseType",
-                        "Preference Match"
-                    ]
-                    if c in recommendations.columns
-                ]
-
-                st.markdown(
-                    "#### Recommended Courses"
-                )
-
-                table(
-                    recommendations[rec_cols]
-                    .drop_duplicates()
-                )
-
-                st.caption(
-                    "Rule-based recommendations use past "
-                    "category preferences and exclude "
-                    "courses already enrolled in."
-                )
-
-# ============================================================
-# CSV EXPORT
-# ============================================================
-
-st.markdown("---")
-
-st.subheader(
-    "Export Your Filtered Data"
-)
-
-st.download_button(
-
-    "⬇ Download Enrollment Data (CSV)",
-
-    filtered.to_csv(
-        index=False
-    ).encode("utf-8"),
-
-    "EduPro_Filtered_Enrollments.csv",
-
-    "text/csv"
-
-)
-
-# ============================================================
-# FOOTER
-# ============================================================
-
-st.caption(
-    "EduPro Learner Analytics  •  Python  •  "
-    "Pandas  •  Streamlit  •  Plotly"
-)
+st.header("💡 Key Insights")
+age_top = df["AgeGroup"].value_counts().idxmax()
+cat_top = df["CourseCategory"].value_counts().idxmax()
+level_top = df["CourseLevel"].value_counts().idxmax()
+type_top = df["CourseType"].value_counts().idxmax()
+st.markdown(f"""
+- **Highest enrollment age group:** {age_top}
+- **Most popular course category:** {cat_top}
+- **Most popular course level:** {level_top}
+- **Most enrolled course type:** {type_top}
+- **Unique learners in current filter:** {learners:,}
+""")
+st.header("🎯 Recommendations")
+st.markdown(f"""
+1. Review course availability and content for **{cat_top}**, the leading category in the selected data.
+2. Make learning pathways clear around **{level_top}** courses and routes to other levels.
+3. Compare **{type_top}** enrollments with revenue and completion data before making pricing decisions.
+4. Use age/category patterns to investigate learner interests, without assuming age causes preferences.
+5. Track enrollment trends over time where valid dates are available.
+""")
+st.info("EduPro is a descriptive analytics project. These charts identify patterns; they do not predict outcomes or prove causes.")
+st.header("🏁 Conclusion")
+st.write("EduPro combines learner, course and transaction data to understand demographics, course preferences and enrollment behaviour. It presents descriptive insights through interactive charts and filters.")
+st.caption("EduPro — Learner Analysis and Course Insights | Python · Pandas · Plotly Express · Streamlit")
