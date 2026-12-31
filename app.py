@@ -2,10 +2,9 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import numpy as np
+import random
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
-from sklearn.preprocessing import StandardScaler
-from sklearn.cluster import KMeans
 
 # -------------------- PAGE CONFIG --------------------
 st.set_page_config(
@@ -278,270 +277,110 @@ st.download_button(
     mime="text/csv"
 )
 
-# -------------------- ML-BASED BUSINESS RECOMMENDATIONS --------------------
-st.header("🤖 ML-Based Business Recommendations")
+# -------------------- BUSINESS RECOMMENDATIONS --------------------
+st.header("🤖 Business Recommendations")
 
-st.write(
-    "This system uses K-Means Clustering to group courses with similar "
-    "characteristics and enrollment patterns. Based on the analysis, "
-    "it provides recommendations to help platform owners improve "
-    "course offerings and learner engagement."
+business_summary = (
+    transactions_raw.groupby("CourseID")
+    .size()
+    .rename("Enrollments")
+    .reset_index()
 )
 
-# Build course-level data from the complete platform records.
-business_courses = courses_raw.copy()
-
-enrollment_counts = transactions_raw.groupby("CourseID").size().rename("EnrollmentCount")
-
-business_courses = business_courses.merge(
-    enrollment_counts,
+business_summary = business_summary.merge(
+    courses_raw,
     on="CourseID",
     how="left"
 )
 
-business_courses["EnrollmentCount"] = (
-    business_courses["EnrollmentCount"].fillna(0).astype(int)
-)
+recommendations = []
 
-# Ensure required course columns exist.
-business_columns = [
-    "CourseName",
-    "CourseCategory",
-    "CourseLevel",
-    "CourseType"
-]
+if not business_summary.empty:
 
-for col in business_columns:
-    if col not in business_courses.columns:
-        business_courses[col] = "Unknown"
+    business_summary["CourseName"] = business_summary["CourseName"].fillna("Unnamed Course")
 
-    business_courses[col] = (
-        business_courses[col].fillna("Unknown").astype(str)
+    top_course = business_summary.sort_values(
+        "Enrollments", ascending=False
+    ).iloc[0]
+
+    low_course = business_summary.sort_values(
+        "Enrollments", ascending=True
+    ).iloc[0]
+
+    recommendations.append(
+        f"Learners seem particularly interested in "
+        f"'{top_course['CourseName']}'. The platform could "
+        f"consider introducing more courses related to this topic "
+        f"to meet the growing interest."
     )
 
-# -------------------- BUSINESS SUMMARY --------------------
-
-total_business_courses = len(business_courses)
-total_business_enrollments = int(
-    business_courses["EnrollmentCount"].sum()
-)
-
-st.subheader("Business Overview")
-
-st.write(f"Total Courses Available: {total_business_courses}")
-st.write(f"Total Course Enrollments: {total_business_enrollments}")
-
-if total_business_courses > 0:
-
-    highest_enrollment = business_courses["EnrollmentCount"].max()
-
-    popular_courses = business_courses[
-        business_courses["EnrollmentCount"] == highest_enrollment
-    ]
-
-    popular_course_names = popular_courses["CourseName"].tolist()
-
-    st.write(
-        "**Highest Enrollment Course(s):** "
-        + ", ".join(popular_course_names[:5])
+    recommendations.append(
+        f"'{low_course['CourseName']}' has comparatively fewer "
+        f"enrollments. Improving its course description, visibility, "
+        f"or promotional approach may help attract more learners."
     )
 
-    if highest_enrollment > 0:
+if "CourseCategory" in business_summary.columns:
 
-        st.success(
-            "Business Recommendation: Consider expanding the "
-            "popular course topics or introducing related courses "
-            "to serve existing learner interest."
-        )
-
-    low_enrollment_courses = business_courses[
-        business_courses["EnrollmentCount"] == 0
-    ]
-
-    if not low_enrollment_courses.empty:
-
-        st.warning(
-            f"{len(low_enrollment_courses)} course(s) have no recorded enrollments."
-        )
-
-        st.write(
-            "**Business Recommendation:** Review course visibility, "
-            "content descriptions, and promotional strategies for "
-            "courses with no recorded enrollments."
-        )
-
-# -------------------- CATEGORY ANALYSIS --------------------
-
-category_enrollment = business_courses.groupby(
-    "CourseCategory"
-)["EnrollmentCount"].sum()
-
-if len(category_enrollment) > 0:
-
-    popular_category_business = category_enrollment.idxmax()
-
-    st.write(
-        "**Most Popular Category:** "
-        + str(popular_category_business)
-    )
-
-    st.info(
-        "Business Recommendation: Consider developing more courses "
-        "in the leading category while continuing to test learner "
-        "interest in other categories."
-    )
-
-# -------------------- COURSE TYPE ANALYSIS --------------------
-
-type_enrollment = business_courses.groupby(
-    "CourseType"
-)["EnrollmentCount"].sum()
-
-if len(type_enrollment) > 0:
-
-    popular_type = type_enrollment.idxmax()
-
-    st.write(
-        "**Course Type with Highest Enrollment:** "
-        + str(popular_type)
-    )
-
-    st.write(
-        "Business Recommendation: Review the enrollment patterns "
-        "of different course types when planning future course "
-        "offerings. Enrollment alone does not establish revenue "
-        "or profitability."
-    )
-
-# -------------------- COURSE LEVEL ANALYSIS --------------------
-
-level_enrollment = business_courses.groupby(
-    "CourseLevel"
-)["EnrollmentCount"].sum()
-
-if len(level_enrollment) > 0:
-
-    popular_level_business = level_enrollment.idxmax()
-
-    st.write(
-        "**Course Level with Highest Enrollment:** "
-        + str(popular_level_business)
-    )
-
-    st.write(
-        "Business Recommendation: Consider adding courses at the "
-        "popular level and creating clear learning pathways "
-        "between beginner, intermediate, and advanced courses "
-        "where applicable."
-    )
-
-# -------------------- MACHINE LEARNING: K-MEANS --------------------
-
-st.subheader("Machine Learning Analysis")
-
-# Create numeric and categorical features for clustering.
-ml_features = business_courses[
-    ["EnrollmentCount", "CourseCategory", "CourseLevel", "CourseType"]
-].copy()
-
-# Convert categorical features into numerical values.
-encoded_features = pd.get_dummies(
-    ml_features,
-    columns=["CourseCategory", "CourseLevel", "CourseType"],
-    dtype=int
-)
-
-# Standardize features.
-scaler = StandardScaler()
-
-scaled_features = scaler.fit_transform(encoded_features)
-
-# K-Means needs at least two course records to create meaningful clusters.
-if len(business_courses) >= 3:
-
-    number_of_clusters = min(3, len(business_courses))
-
-    kmeans_model = KMeans(
-        n_clusters=number_of_clusters,
-        random_state=42,
-        n_init=10
-    )
-
-    business_courses["BusinessCluster"] = kmeans_model.fit_predict(
-        scaled_features
-    )
-
-    cluster_summary = business_courses.groupby(
-        "BusinessCluster"
-    )["EnrollmentCount"].mean()
-
-    high_performance_cluster = cluster_summary.idxmax()
-    low_performance_cluster = cluster_summary.idxmin()
-
-    st.write(
-        f"K-Means grouped the courses into {number_of_clusters} "
-        "clusters based on enrollment and course characteristics."
-    )
-
-    st.write(
-        f"**Cluster {high_performance_cluster}:** "
-        "Courses with the highest average enrollment in the identified groups."
-    )
-
-    st.write(
-        f"**Cluster {low_performance_cluster}:** "
-        "Courses with the lowest average enrollment in the identified groups."
-    )
-
-    high_cluster_courses = business_courses[
-        business_courses["BusinessCluster"] == high_performance_cluster
-    ]
-
-    low_cluster_courses = business_courses[
-        business_courses["BusinessCluster"] == low_performance_cluster
-    ]
-
-    high_cluster_categories = high_cluster_courses[
+    category_counts = business_summary.groupby(
         "CourseCategory"
-    ].value_counts()
+    )["Enrollments"].sum().sort_values(ascending=False)
 
-    if len(high_cluster_categories) > 0:
+    if len(category_counts) > 1:
 
-        cluster_top_category = high_cluster_categories.idxmax()
+        top_category = category_counts.index[0]
+        low_category = category_counts.index[-1]
 
-        st.success(
-            "Business Recommendation: Study the characteristics "
-            "of higher-enrollment courses, especially in "
-            f"{cluster_top_category}, when planning new offerings."
+        recommendations.append(
+            f"'{top_category}' appears to be attracting more learners. "
+            f"Expanding the course selection in this category could "
+            f"be a useful next step for the platform."
         )
 
-    low_cluster_categories = low_cluster_courses[
-        "CourseCategory"
-    ].value_counts()
-
-    if len(low_cluster_categories) > 0:
-
-        cluster_low_category = low_cluster_categories.idxmax()
-
-        st.warning(
-            "Business Recommendation: Review the course content "
-            "and visibility of lower-enrollment courses, especially "
-            f"in {cluster_low_category}, before deciding whether "
-            "to improve, promote, or discontinue them."
+        recommendations.append(
+            f"'{low_category}' is receiving relatively less enrollment "
+            f"attention. The platform could review learner demand "
+            f"and consider refreshing or promoting courses in this area."
         )
 
-    st.caption(
-        "K-Means identifies groups of similar courses. The business "
-        "recommendations are generated by interpreting the cluster "
-        "results and enrollment patterns."
+if "CourseType" in business_summary.columns:
+
+    type_counts = business_summary.groupby(
+        "CourseType"
+    )["Enrollments"].sum().sort_values(ascending=False)
+
+    if len(type_counts) > 1:
+
+        popular_type = type_counts.index[0]
+        less_popular_type = type_counts.index[-1]
+
+        recommendations.append(
+            f"'{popular_type}' courses currently attract more enrollment. "
+            f"The platform could explore offering more choices in this "
+            f"course type while continuing to monitor learner preferences."
+        )
+
+        recommendations.append(
+            f"'{less_popular_type}' courses receive fewer enrollments "
+            f"compared with other course types. Reviewing their content "
+            f"and presentation may help improve learner interest."
+        )
+
+if recommendations:
+
+    selected_recommendations = random.sample(
+        recommendations,
+        min(3, len(recommendations))
     )
+
+    for recommendation in selected_recommendations:
+        st.write("• " + recommendation)
 
 else:
 
     st.info(
-        "Machine Learning clustering requires at least three course "
-        "records to form useful groups. The available course catalog "
-        "is too small for this analysis."
+        "Not enough enrollment information is available "
+        "to generate business recommendations."
     )
 
 # -------------------- KEY INSIGHTS & RECOMMENDATIONS AT THE END --------------------
