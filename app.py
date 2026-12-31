@@ -4,6 +4,8 @@ import plotly.express as px
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+from sklearn.preprocessing import StandardScaler
+from sklearn.cluster import KMeans
 
 # -------------------- PAGE CONFIG --------------------
 st.set_page_config(
@@ -276,134 +278,271 @@ st.download_button(
     mime="text/csv"
 )
 
-# -------------------- ML-BASED PERSONALIZED COURSE RECOMMENDATIONS --------------------
-st.header("🤖 ML-Based Personalized Course Recommendations")
+# -------------------- ML-BASED BUSINESS RECOMMENDATIONS --------------------
+st.header("🤖 ML-Based Business Recommendations")
+
 st.write(
-    "This content-based recommendation system uses TF-IDF and Cosine Similarity "
-    "to find courses similar to a learner's previous course interests."
+    "This system uses K-Means Clustering to group courses with similar "
+    "characteristics and enrollment patterns. Based on the analysis, "
+    "it provides recommendations to help platform owners improve "
+    "course offerings and learner engagement."
 )
 
-# Use all platform records for learner history, not only filtered dashboard data.
-valid_user_ids = sorted(data["UserID"].dropna().unique(), key=lambda x: str(x))
-selected_user = st.selectbox("Select Learner ID", valid_user_ids, key="ml_recommendation_user")
-learner_history = data[data["UserID"] == selected_user].copy()
-existing_course_ids = learner_history["CourseID"].dropna().unique()
+# Build course-level data from the complete platform records.
+business_courses = courses_raw.copy()
 
-profile_cols = [c for c in ["UserID", "Age", "Gender", "AgeGroup"] if c in learner_history.columns]
-if profile_cols:
-    st.subheader("Learner Profile")
-    st.dataframe(learner_history[profile_cols].drop_duplicates().head(1), use_container_width=True, hide_index=True)
+enrollment_counts = transactions_raw.groupby("CourseID").size().rename("EnrollmentCount")
 
-st.subheader("Courses Already Enrolled")
-history_cols = [c for c in ["CourseName", "CourseCategory", "CourseLevel", "CourseType"] if c in learner_history.columns]
-history_courses = learner_history[history_cols].drop_duplicates()
-if history_courses.empty:
-    st.info("No course history is available for this learner.")
-else:
-    st.dataframe(history_courses, use_container_width=True, hide_index=True)
-
-st.metric("Unique Courses Enrolled", f"{learner_history['CourseID'].nunique():,}")
-
-# Build catalog from Courses sheet so courses with zero enrollments are also included.
-course_catalog = courses_raw.copy()
-required_text_cols = ["CourseName", "CourseCategory", "CourseLevel", "CourseType"]
-for col in required_text_cols:
-    if col not in course_catalog.columns:
-        course_catalog[col] = ""
-    course_catalog[col] = course_catalog[col].fillna("").astype(str)
-
-# Count popularity from transaction records.
-popularity = transactions_raw.groupby("CourseID").size().rename("EnrollmentCount")
-course_catalog = course_catalog.merge(popularity, on="CourseID", how="left")
-course_catalog["EnrollmentCount"] = course_catalog["EnrollmentCount"].fillna(0).astype(int)
-
-# Combine course name, category, level and type into a text profile.
-course_catalog["CourseFeatures"] = (
-    course_catalog["CourseName"] + " "
-    + course_catalog["CourseCategory"] + " "
-    + course_catalog["CourseLevel"] + " "
-    + course_catalog["CourseType"]
+business_courses = business_courses.merge(
+    enrollment_counts,
+    on="CourseID",
+    how="left"
 )
 
-if course_catalog.empty:
-    st.warning("The course catalog is empty.")
-elif course_catalog["CourseFeatures"].str.strip().eq("").all():
-    st.warning("No course details are available to calculate similarity.")
+business_courses["EnrollmentCount"] = (
+    business_courses["EnrollmentCount"].fillna(0).astype(int)
+)
+
+# Ensure required course columns exist.
+business_columns = [
+    "CourseName",
+    "CourseCategory",
+    "CourseLevel",
+    "CourseType"
+]
+
+for col in business_columns:
+    if col not in business_courses.columns:
+        business_courses[col] = "Unknown"
+
+    business_courses[col] = (
+        business_courses[col].fillna("Unknown").astype(str)
+    )
+
+# -------------------- BUSINESS SUMMARY --------------------
+
+total_business_courses = len(business_courses)
+total_business_enrollments = int(
+    business_courses["EnrollmentCount"].sum()
+)
+
+st.subheader("Business Overview")
+
+st.write(f"Total Courses Available: {total_business_courses}")
+st.write(f"Total Course Enrollments: {total_business_enrollments}")
+
+if total_business_courses > 0:
+
+    highest_enrollment = business_courses["EnrollmentCount"].max()
+
+    popular_courses = business_courses[
+        business_courses["EnrollmentCount"] == highest_enrollment
+    ]
+
+    popular_course_names = popular_courses["CourseName"].tolist()
+
+    st.write(
+        "**Highest Enrollment Course(s):** "
+        + ", ".join(popular_course_names[:5])
+    )
+
+    if highest_enrollment > 0:
+
+        st.success(
+            "Business Recommendation: Consider expanding the "
+            "popular course topics or introducing related courses "
+            "to serve existing learner interest."
+        )
+
+    low_enrollment_courses = business_courses[
+        business_courses["EnrollmentCount"] == 0
+    ]
+
+    if not low_enrollment_courses.empty:
+
+        st.warning(
+            f"{len(low_enrollment_courses)} course(s) have no recorded enrollments."
+        )
+
+        st.write(
+            "**Business Recommendation:** Review course visibility, "
+            "content descriptions, and promotional strategies for "
+            "courses with no recorded enrollments."
+        )
+
+# -------------------- CATEGORY ANALYSIS --------------------
+
+category_enrollment = business_courses.groupby(
+    "CourseCategory"
+)["EnrollmentCount"].sum()
+
+if len(category_enrollment) > 0:
+
+    popular_category_business = category_enrollment.idxmax()
+
+    st.write(
+        "**Most Popular Category:** "
+        + str(popular_category_business)
+    )
+
+    st.info(
+        "Business Recommendation: Consider developing more courses "
+        "in the leading category while continuing to test learner "
+        "interest in other categories."
+    )
+
+# -------------------- COURSE TYPE ANALYSIS --------------------
+
+type_enrollment = business_courses.groupby(
+    "CourseType"
+)["EnrollmentCount"].sum()
+
+if len(type_enrollment) > 0:
+
+    popular_type = type_enrollment.idxmax()
+
+    st.write(
+        "**Course Type with Highest Enrollment:** "
+        + str(popular_type)
+    )
+
+    st.write(
+        "Business Recommendation: Review the enrollment patterns "
+        "of different course types when planning future course "
+        "offerings. Enrollment alone does not establish revenue "
+        "or profitability."
+    )
+
+# -------------------- COURSE LEVEL ANALYSIS --------------------
+
+level_enrollment = business_courses.groupby(
+    "CourseLevel"
+)["EnrollmentCount"].sum()
+
+if len(level_enrollment) > 0:
+
+    popular_level_business = level_enrollment.idxmax()
+
+    st.write(
+        "**Course Level with Highest Enrollment:** "
+        + str(popular_level_business)
+    )
+
+    st.write(
+        "Business Recommendation: Consider adding courses at the "
+        "popular level and creating clear learning pathways "
+        "between beginner, intermediate, and advanced courses "
+        "where applicable."
+    )
+
+# -------------------- MACHINE LEARNING: K-MEANS --------------------
+
+st.subheader("Machine Learning Analysis")
+
+# Create numeric and categorical features for clustering.
+ml_features = business_courses[
+    ["EnrollmentCount", "CourseCategory", "CourseLevel", "CourseType"]
+].copy()
+
+# Convert categorical features into numerical values.
+encoded_features = pd.get_dummies(
+    ml_features,
+    columns=["CourseCategory", "CourseLevel", "CourseType"],
+    dtype=int
+)
+
+# Standardize features.
+scaler = StandardScaler()
+
+scaled_features = scaler.fit_transform(encoded_features)
+
+# K-Means needs at least two course records to create meaningful clusters.
+if len(business_courses) >= 3:
+
+    number_of_clusters = min(3, len(business_courses))
+
+    kmeans_model = KMeans(
+        n_clusters=number_of_clusters,
+        random_state=42,
+        n_init=10
+    )
+
+    business_courses["BusinessCluster"] = kmeans_model.fit_predict(
+        scaled_features
+    )
+
+    cluster_summary = business_courses.groupby(
+        "BusinessCluster"
+    )["EnrollmentCount"].mean()
+
+    high_performance_cluster = cluster_summary.idxmax()
+    low_performance_cluster = cluster_summary.idxmin()
+
+    st.write(
+        f"K-Means grouped the courses into {number_of_clusters} "
+        "clusters based on enrollment and course characteristics."
+    )
+
+    st.write(
+        f"**Cluster {high_performance_cluster}:** "
+        "Courses with the highest average enrollment in the identified groups."
+    )
+
+    st.write(
+        f"**Cluster {low_performance_cluster}:** "
+        "Courses with the lowest average enrollment in the identified groups."
+    )
+
+    high_cluster_courses = business_courses[
+        business_courses["BusinessCluster"] == high_performance_cluster
+    ]
+
+    low_cluster_courses = business_courses[
+        business_courses["BusinessCluster"] == low_performance_cluster
+    ]
+
+    high_cluster_categories = high_cluster_courses[
+        "CourseCategory"
+    ].value_counts()
+
+    if len(high_cluster_categories) > 0:
+
+        cluster_top_category = high_cluster_categories.idxmax()
+
+        st.success(
+            "Business Recommendation: Study the characteristics "
+            "of higher-enrollment courses, especially in "
+            f"{cluster_top_category}, when planning new offerings."
+        )
+
+    low_cluster_categories = low_cluster_courses[
+        "CourseCategory"
+    ].value_counts()
+
+    if len(low_cluster_categories) > 0:
+
+        cluster_low_category = low_cluster_categories.idxmax()
+
+        st.warning(
+            "Business Recommendation: Review the course content "
+            "and visibility of lower-enrollment courses, especially "
+            f"in {cluster_low_category}, before deciding whether "
+            "to improve, promote, or discontinue them."
+        )
+
+    st.caption(
+        "K-Means identifies groups of similar courses. The business "
+        "recommendations are generated by interpreting the cluster "
+        "results and enrollment patterns."
+    )
+
 else:
-    # TF-IDF turns course text metadata into numerical vectors.
-    tfidf = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
-    tfidf_matrix = tfidf.fit_transform(course_catalog["CourseFeatures"])
 
-    # Cosine similarity measures how similar the course profiles are.
-    similarity_matrix = cosine_similarity(tfidf_matrix)
-
-    course_catalog = course_catalog.reset_index(drop=True)
-    history_indexes = course_catalog[
-        course_catalog["CourseID"].isin(existing_course_ids)
-    ].index.tolist()
-
-    available_recs = course_catalog[
-        ~course_catalog["CourseID"].isin(existing_course_ids)
-    ].copy()
-
-    if available_recs.empty:
-        st.success("This learner has enrolled in every course currently listed in the dataset.")
-    elif history_indexes:
-        # Average similarity to all courses in the learner's history.
-        similarity_scores = similarity_matrix[:, history_indexes].mean(axis=1)
-        course_catalog["SimilarityScore"] = similarity_scores
-
-        available_recs = course_catalog[
-            ~course_catalog["CourseID"].isin(existing_course_ids)
-        ].copy()
-
-        available_recs = available_recs.sort_values(
-            by=["SimilarityScore", "EnrollmentCount"],
-            ascending=[False, False]
-        )
-
-        top_recommendations = available_recs.head(5)
-        st.subheader("🎯 Top 5 Recommended Courses")
-        recommendation_cols = [
-            "CourseName", "CourseCategory", "CourseLevel", "CourseType",
-            "SimilarityScore", "EnrollmentCount"
-        ]
-        st.dataframe(
-            top_recommendations[recommendation_cols],
-            use_container_width=True,
-            hide_index=True
-        )
-        st.caption(
-            "Higher similarity scores mean the course metadata is more similar to the learner's previous courses. "
-            "This is content-based recommendation, not a prediction of future enrollment."
-        )
-        st.download_button(
-            "⬇️ Download ML recommendations as CSV",
-            top_recommendations[recommendation_cols].to_csv(index=False).encode("utf-8"),
-            file_name=f"edupro_ml_recommendations_{selected_user}.csv",
-            mime="text/csv"
-        )
-    else:
-        # Cold-start case: learner has no matched history, so recommend popular courses.
-        st.info("No course history was found. Showing popular courses as a starting recommendation.")
-        popular_courses = available_recs.sort_values(
-            "EnrollmentCount", ascending=False
-        ).head(5)
-        st.dataframe(
-            popular_courses[
-                ["CourseName", "CourseCategory", "CourseLevel", "CourseType", "EnrollmentCount"]
-            ],
-            use_container_width=True,
-            hide_index=True
-        )
-        st.download_button(
-            "⬇️ Download popular course suggestions as CSV",
-            popular_courses[
-                ["CourseName", "CourseCategory", "CourseLevel", "CourseType", "EnrollmentCount"]
-            ].to_csv(index=False).encode("utf-8"),
-            file_name=f"edupro_popular_courses_{selected_user}.csv",
-            mime="text/csv"
-        )
+    st.info(
+        "Machine Learning clustering requires at least three course "
+        "records to form useful groups. The available course catalog "
+        "is too small for this analysis."
+    )
 
 # -------------------- KEY INSIGHTS & RECOMMENDATIONS AT THE END --------------------
 st.header("💡 Key Insights")
