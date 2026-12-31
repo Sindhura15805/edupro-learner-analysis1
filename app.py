@@ -280,25 +280,31 @@ st.download_button(
 st.header("🤖 Business Recommendations")
 
 st.write(
-    "Select a course category to view its demand, course performance, "
-    "and business improvement opportunities."
+    "Select one or more course categories to view their demand, "
+    "course performance, and business improvement opportunities."
 )
 
 business_categories = sorted(df["CourseCategory"].dropna().unique())
 
-selected_business_category = st.selectbox(
+selected_business_categories = st.multiselect(
     "Filter Business Recommendations by Category",
     business_categories,
+    default=business_categories,
     key="business_category_filter"
 )
 
-business_df = df[
-    df["CourseCategory"] == selected_business_category
-].copy()
+if selected_business_categories:
+    business_df = df[
+        df["CourseCategory"].isin(selected_business_categories)
+    ].copy()
+else:
+    business_df = pd.DataFrame()
 
 if not business_df.empty:
 
-    st.subheader(f"Business Analysis: {selected_business_category}")
+    selected_category_text = ", ".join(selected_business_categories)
+
+    st.subheader(f"Business Analysis: {selected_category_text}")
 
     category_enrollments = len(business_df)
     category_learners = business_df["UserID"].nunique()
@@ -308,11 +314,11 @@ if not business_df.empty:
 
     b1.metric("Category Enrollments", f"{category_enrollments:,}")
     b2.metric("Unique Learners", f"{category_learners:,}")
-    b3.metric("Courses in Category", f"{category_courses:,}")
+    b3.metric("Courses in Selected Categories", f"{category_courses:,}")
 
     category_course_summary = (
         business_df.groupby(
-            ["CourseID", "CourseName", "CourseLevel", "CourseType"]
+            ["CourseID", "CourseName", "CourseCategory", "CourseLevel", "CourseType"]
         )
         .size()
         .rename("Enrollments")
@@ -320,7 +326,7 @@ if not business_df.empty:
         .sort_values("Enrollments", ascending=False)
     )
 
-    st.subheader("Course Demand in Selected Category")
+    st.subheader("Course Demand in Selected Categories")
 
     st.dataframe(
         category_course_summary,
@@ -337,7 +343,7 @@ if not business_df.empty:
 
         st.success(
             f"Most Demanded Course: '{top_course['CourseName']}' "
-            f"has {int(top_course['Enrollments'])} enrollments. "
+            f"has {int(top_course['Enrollments'])} enrollments in the selected categories. "
             f"The platform can consider creating more courses related to this topic."
         )
 
@@ -348,6 +354,46 @@ if not business_df.empty:
                 f"has {int(low_course['Enrollments'])} enrollments. "
                 f"The platform could review its content, course description, "
                 f"difficulty level, and visibility to understand why demand is lower."
+            )
+
+        # Category-wise enrollment analysis
+        category_counts = (
+            business_df.groupby("CourseCategory")
+            .size()
+            .sort_values(ascending=False)
+        )
+
+        st.subheader("Category Performance")
+
+        category_performance = (
+            category_counts.rename("Enrollments")
+            .reset_index()
+        )
+
+        fig = px.bar(
+            category_performance,
+            x="CourseCategory",
+            y="Enrollments",
+            text="Enrollments",
+            title="Enrollment Comparison Across Selected Categories",
+            color_discrete_sequence=[LAVENDER]
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+        if len(category_counts) > 1:
+
+            best_category = category_counts.index[0]
+            least_category = category_counts.index[-1]
+
+            st.success(
+                f"'{best_category}' is the strongest performing category among your selection. "
+                f"The business could explore introducing related courses or advanced learning paths."
+            )
+
+            st.warning(
+                f"'{least_category}' has the lowest enrollment among the selected categories. "
+                f"Reviewing course variety, promotion, and learner demand may help identify improvements."
             )
 
         # Course Level Analysis
@@ -363,7 +409,7 @@ if not business_df.empty:
 
             st.info(
                 f"Course Level Insight: '{most_preferred_level}' "
-                f"is the most preferred level in the selected category. "
+                f"is the most preferred level in the selected categories. "
                 f"Offering additional courses at this level may help meet learner demand."
             )
 
@@ -380,51 +426,38 @@ if not business_df.empty:
 
             st.info(
                 f"Course Type Insight: '{popular_course_type}' "
-                f"is the most enrolled course type in this category. "
+                f"is the most enrolled course type in the selected categories. "
                 f"The platform could explore expanding this type of course."
             )
 
         # Improvement Opportunities
         st.subheader("Growth and Improvement Opportunities")
 
-        if category_courses > 1:
-
-            st.write(
-                f"• Compare the performance of courses within '{selected_business_category}' "
-                f"to identify topics that attract more learners."
-            )
-
-            st.write(
-                f"• Improve the presentation and discoverability of lower-enrollment courses "
-                f"within '{selected_business_category}'."
-            )
-
-        else:
-
-            st.write(
-                f"• Only one course is represented in the selected category's enrollment data. "
-                f"Adding related courses could help evaluate learner interest in more topics."
-            )
-
         st.write(
-            f"• Explore new course topics related to '{selected_business_category}' "
-            f"based on learner demand."
+            f"• Compare courses across {selected_category_text} "
+            f"to identify topics that attract more learners."
         )
 
         st.write(
-            "• Track enrollment changes over time to determine whether improvements "
-            "are increasing learner interest."
+            "• Improve the presentation and discoverability of lower-enrollment courses."
         )
 
         st.write(
-            "• Consider learner feedback and course completion data before making "
-            "major content or pricing decisions."
+            "• Explore new course topics related to the selected categories based on learner demand."
+        )
+
+        st.write(
+            "• Track enrollment changes over time to determine whether improvements are increasing learner interest."
+        )
+
+        st.write(
+            "• Consider learner feedback and course completion data before making major content or pricing decisions."
         )
 
 else:
 
     st.info(
-        "No enrollment information is available for the selected category."
+        "Select at least one category to generate business recommendations."
     )
 
 # -------------------- KEY INSIGHTS & RECOMMENDATIONS AT THE END --------------------
