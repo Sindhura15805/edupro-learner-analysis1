@@ -276,97 +276,134 @@ st.download_button(
     mime="text/csv"
 )
 
-# -------------------- BUSINESS RECOMMENDATIONS --------------------
-st.header("🤖 Business Recommendations")
+# -------------------- SMART BUSINESS RECOMMENDATION --------------------
+st.header("💡 Smart Business Recommendation")
 
-# Recommendations use the filtered dashboard data.
-# They update when the sidebar filters or dataset changes.
-business_summary = (
-    df.groupby(["CourseID", "CourseName", "CourseCategory", "CourseLevel", "CourseType"])
+# Demand is calculated from the currently filtered enrollment data
+category_demand = (
+    df.groupby("CourseCategory")
     .size()
-    .rename("Enrollments")
-    .reset_index()
-    .sort_values("Enrollments", ascending=False)
+    .reset_index(name="Enrollments")
 )
 
-recommendations = []
+# Supply is calculated from the full course catalog
+if "CourseCategory" in courses_raw.columns:
+    category_column = "CourseCategory"
+else:
+    category_column = "Category"
 
-if not business_summary.empty:
+category_supply = (
+    courses_raw.groupby(category_column)["CourseID"]
+    .nunique()
+    .reset_index(name="Available Courses")
+)
 
-    top_course = business_summary.iloc[0]
-    low_course = business_summary.sort_values(
-        "Enrollments", ascending=True
-    ).iloc[0]
+category_supply.columns = ["CourseCategory", "Available Courses"]
 
-    recommendations.append(
-        f"'{top_course['CourseName']}' is the most enrolled course in the selected data. "
-        f"The platform could consider offering more courses related to this topic."
+# Compare demand with available courses
+business_analysis = category_demand.merge(
+    category_supply,
+    on="CourseCategory",
+    how="left"
+)
+
+business_analysis["Available Courses"] = (
+    business_analysis["Available Courses"].fillna(0)
+)
+
+business_analysis["Demand per Course"] = (
+    business_analysis["Enrollments"]
+    / business_analysis["Available Courses"].replace(0, np.nan)
+)
+
+business_analysis = business_analysis.dropna(
+    subset=["Demand per Course"]
+)
+
+business_analysis = business_analysis.sort_values(
+    "Demand per Course",
+    ascending=False
+)
+
+if not business_analysis.empty:
+
+    opportunity = business_analysis.iloc[0]
+
+    st.subheader("Course Expansion Opportunity")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Recommended Category",
+        opportunity["CourseCategory"]
     )
 
-    if top_course["CourseID"] != low_course["CourseID"]:
-        recommendations.append(
-            f"'{low_course['CourseName']}' has comparatively fewer enrollments. "
-            f"Reviewing its course description, visibility, or promotional approach may help attract learners."
-        )
-
-# Category recommendations based on filtered enrollment records
-if "CourseCategory" in df.columns:
-    category_counts = (
-        df.groupby("CourseCategory")
-        .size()
-        .sort_values(ascending=False)
+    col2.metric(
+        "Filtered Enrollments",
+        int(opportunity["Enrollments"])
     )
 
-    if len(category_counts) > 1:
-        top_category = category_counts.index[0]
-        low_category = category_counts.index[-1]
-
-        recommendations.append(
-            f"'{top_category}' is the most popular category in the selected data. "
-            f"Expanding course options in this category may help meet learner interest."
-        )
-
-        recommendations.append(
-            f"'{low_category}' has the fewest enrollments among the selected categories. "
-            f"The platform could review demand and consider improving course visibility in this area."
-        )
-
-# Course type recommendations based on filtered enrollment records
-if "CourseType" in df.columns:
-    type_counts = (
-        df.groupby("CourseType")
-        .size()
-        .sort_values(ascending=False)
+    col3.metric(
+        "Available Courses",
+        int(opportunity["Available Courses"])
     )
 
-    if len(type_counts) > 1:
-        popular_type = type_counts.index[0]
-        less_popular_type = type_counts.index[-1]
+    st.markdown("### Business Recommendation")
 
-        recommendations.append(
-            f"'{popular_type}' courses attract more enrollments in the selected data. "
-            f"The platform could explore offering more choices in this course type."
-        )
+    st.success(
+        f"Based on the currently selected filters, "
+        f"**{opportunity['CourseCategory']}** has the highest "
+        f"enrollment demand per available course. "
+        f"EduPro could consider expanding its course offerings "
+        f"in this category to better serve learner interest."
+    )
 
-        recommendations.append(
-            f"'{less_popular_type}' courses receive fewer enrollments. "
-            f"Reviewing their content and presentation may help improve learner interest."
-        )
+    st.subheader("Category Demand Analysis")
 
-if recommendations:
-    # Display the first three recommendations consistently.
-    # No random selection, so they change only when filtered data changes.
-    for recommendation in recommendations[:3]:
-        st.write("• " + recommendation)
+    fig = px.bar(
+        business_analysis,
+        x="CourseCategory",
+        y="Enrollments",
+        title="Enrollment Demand by Course Category",
+        text="Enrollments",
+        color_discrete_sequence=[LAVENDER]
+    )
+
+    fig.update_layout(
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        font_color=DARK_PURPLE
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True
+    )
+
+    st.subheader("Business Analysis Table")
+
+    st.dataframe(
+        business_analysis,
+        use_container_width=True,
+        hide_index=True
+    )
 
 else:
+
     st.info(
-        "Not enough enrollment information is available "
-        "to generate business recommendations."
+        "Not enough course availability data to generate "
+        "a business expansion recommendation."
     )
 
-# -------------------- KEY INSIGHTS & RECOMMENDATIONS AT THE END --------------------
+st.caption(
+    "Business recommendations dynamically update according to the selected "
+    "age group, gender, category, course level and course type filters. "
+    "Demand per course is an indicator, not proof of unmet demand."
+)
+
+# -------------------- KEY INSIGHTS --------------------
 st.header("💡 Key Insights")
+
 age_top = df["AgeGroup"].value_counts().idxmax()
 cat_top = df["CourseCategory"].value_counts().idxmax()
 level_top = df["CourseLevel"].value_counts().idxmax()
@@ -383,26 +420,34 @@ st.markdown(f"""
 - **Average unique courses per learner:** {avg_courses:.2f}
 """)
 
-st.header("🎯 Recommendations")
+# -------------------- STRATEGIC RECOMMENDATIONS --------------------
+st.header("🎯 Strategic Recommendations")
+
 st.markdown(f"""
 1. Review course availability and content in **{cat_top}**, the leading category in the selected data.
 2. Make learning pathways clear around **{level_top}** courses and related next-level options.
 3. Evaluate the learner experience for the most common age group, **{age_top}**, while avoiding assumptions that age causes course preference.
 4. Review the balance of **{type_top}** enrollments alongside revenue and completion data before making pricing decisions.
-5. Use personalized course suggestions to help learners discover courses they have not yet taken, based on their enrollment interests.
-6. Continue monitoring enrollment trends as new transactions are added.
+5. Continue monitoring enrollment trends as new transactions are added.
 """)
 
 st.info(
-    "EduPro provides learner insights and personalized course recommendations based on learners’ existing enrollments. "
-    "Recommendations help learners discover relevant courses they have not taken yet."
+    "EduPro provides learner insights and business recommendations based on "
+    "enrollment patterns and course availability. Recommendations update "
+    "automatically when dashboard filters change."
 )
 
+# -------------------- CONCLUSION --------------------
 st.header("🏁 Conclusion")
+
 st.write(
-    "EduPro combines learner, course and transaction data to understand demographics, course preferences "
-    "and enrollment behaviour. It presents descriptive insights through interactive charts and filters, "
-    "and adds a personalized course discovery feature based on each learner's enrollment history."
+    "EduPro combines learner, course and transaction data to understand demographics, "
+    "course preferences and enrollment behaviour. It presents descriptive insights "
+    "through interactive charts and filters, and provides a dynamic business "
+    "recommendation feature to identify course expansion opportunities."
 )
 
-st.caption("EduPro — Learner Analysis and Course Insights | Python · Pandas · Plotly Express · Streamlit")
+st.caption(
+    "EduPro — Learner Analysis and Course Insights | "
+    "Python · Pandas · Plotly Express · Streamlit"
+)
